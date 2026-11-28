@@ -1,3 +1,4 @@
+import { FinancialSummary, OrderReference } from "./FinanceReferenceDashboard";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Loader2, Lock, Coins, FilePlus2, FileText, IdCard, Info, Layers, Plus, Printer, Search, ShoppingCart, UserRound, Users, Wallet, X } from "lucide-react";
 import { normalizeDigitsToEnglish } from "../utils/formatters";
@@ -26,6 +27,9 @@ type LedgerRow = {
   credit: number;
   balance: number;
   source: "ledger" | "order" | "system";
+  receipt_number?:string|null;
+  payment_method?:string|null;
+  party?:string|null;
 };
 
 type PeriodSummary = {
@@ -187,13 +191,13 @@ function OutlineAction({ disabled, onClick, children, title }: { disabled?: bool
   );
 }
 
-function buildPrintHtml(data: LedgerData, periodTitle: string) {
+function buildPrintHtml(data: LedgerData, periodTitle: string, monthly = false) {
   const info = balanceInfo(data.period.closingBalance);
   const body = data.rows
     .map((row) => {
       const system = row.source === "system";
       const internal = row.kind !== "charge" && row.kind !== "payment";
-      const cells = [
+      const cells = monthly ? [dayLabel(row.txn_date_text),row.receipt_number||"—",row.description||typeLabel(row),row.party||data.customer.party||"—",row.order_number||"—",row.payment_method||"—",row.debit?money(row.debit):"—",row.credit?money(row.credit):"—",money(row.balance)] : [
         system ? "—" : row.created_by_name || "—",
         system ? "—" : dayLabel(row.txn_date_text),
         row.order_number || "—",
@@ -254,7 +258,7 @@ ${data.closing ? `<div class="closing"><h2>ملخص إقفال الحساب</h2>
   <div><b>تم بواسطة:</b> ${esc(data.closing.byName || "—")}</div>
   <div><b>مرجع الترحيل:</b> <span dir="ltr">${esc(data.closing.reference)}</span></div>
 </div>` : ""}
-<table><thead><tr>${COLUMNS.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>
+<table><thead><tr>${(monthly?["التاريخ","رقم الإيصال","البيان","طرف","رقم الأوردر","طريقة الدفع","مدين","دائن","الرصيد"]:COLUMNS).map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>
 <div class="foot"><span>${data.closing ? "رصيد الإقفال بعد الترحيل" : "الرصيد الختامي"}: <span dir="ltr">${esc(money(data.period.closingBalance))}</span></span><span>${esc(data.closing ? "حساب مقفل عند الصفر" : info.label)}</span></div>
 <script>window.onload = function () { setTimeout(function () { window.focus(); window.print(); }, 250); };</script>
 </body></html>`;
@@ -470,20 +474,41 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
   }
 
   const currentPeriod = view?.periods.find((p) => p.id === view.period.id);
-  function printStatement() {
-    if (!view || (!currentPeriod && !workspacePeriod)) return;
-    if(workspacePeriod && view.total>100){setNotice({text:"اختر نطاق تاريخ يعرض 100 حركة أو أقل لطباعة كشف كامل",ok:false});return;}
+  const printingRef=useRef(false);
+  const [printing,setPrinting]=useState(false);
+  async function printStatement() {
+    if (!view || (!currentPeriod && !workspacePeriod) || printingRef.current) return;
     const win = window.open("", "_blank", "width=1100,height=800");
     if (!win) { setNotice({ text: "المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.", ok: false }); return; }
-    win.document.open();
-    win.document.write(buildPrintHtml(view, workspacePeriod || periodLabel(currentPeriod!)));
-    win.document.close();
+    printingRef.current=true;setPrinting(true);
+    try {
+      let printable=view;
+      if(workspacePeriod){
+        const collected:LedgerRow[]=[];let first:LedgerData|null=null;
+        for(let offset=0;offset<50000;){
+          const qs=new URLSearchParams({from:fromDate,to:new Date(Date.parse(toDate)+86400000).toISOString().slice(0,10),offset:String(offset)});
+          const page=await api<LedgerData>(`/api/finance/customer-ledger/${encodeURIComponent(view.customer.id)}?${qs}`);
+          first=first??page;
+          if(page.total!==first.total||page.summary.totalWork!==first.summary.totalWork||page.summary.totalPayments!==first.summary.totalPayments||page.summary.currentBalance!==first.summary.currentBalance)throw new Error("تغيرت الحركات أثناء تجهيز الطباعة. أعد المحاولة");
+          collected.push(...page.rows);
+          if(!page.hasMore)break;
+          if(!page.rows.length)throw new Error("تعذر تجهيز كشف كامل للطباعة");
+          offset+=page.rows.length;
+        }
+        if(!first||collected.length!==first.total)throw new Error("تعذر تجهيز كشف كامل للطباعة. اختر نطاق تاريخ أقصر");
+        printable={...first,rows:collected,hasMore:false};
+      }
+      if(win.closed)throw new Error("أغلقت نافذة الطباعة");
+      win.document.open();win.document.write(buildPrintHtml(printable,workspacePeriod?`${workspacePeriod} — ${fromDate} إلى ${toDate}`:periodLabel(currentPeriod!),!!workspacePeriod));win.document.close();
+    }catch(err){win.close();setNotice({text:err instanceof Error?err.message:"تعذر تجهيز كشف الحساب",ok:false});}
+    finally{printingRef.current=false;setPrinting(false);}
   }
 
   const cardTone = balance > 0 ? "owed" : balance < 0 ? "credit" : "zero";
 
   return (
-    <div className="cl-page" dir="rtl">
+    <div className={`cl-page ${workspacePeriod?"fr-customer":""}`} dir="rtl">
+      {workspacePeriod&&<h2 className="fr-page-title">حساب يومية العميل</h2>}
       {workspacePeriod && <div className="finance-toolbar"><label>من تاريخ<input type="date" min={`${workspacePeriod}-01`} max={toDate} value={fromDate} onChange={e=>{setFromDate(e.target.value);setPageOffset(0);}} /></label><label>إلى تاريخ<input type="date" min={fromDate} max={periodEnd} value={toDate} onChange={e=>{setToDate(e.target.value);setPageOffset(0);}} /></label></div>}
       <div className="cl-picker-bar">
         <div className="cl-pick cl-pick-customer" ref={pickerRef}>
@@ -540,7 +565,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
       </div>
 
       <div className="cl-actions">
-        <OutlineAction disabled={!view || loading || (!!workspacePeriod && !permissions?.includes("customers.print"))} onClick={printStatement}><Printer size={20} aria-hidden="true" />طباعة كشف الحساب</OutlineAction>
+        <OutlineAction disabled={!view || loading || printing || (!!workspacePeriod && !permissions?.includes("customers.print"))} onClick={printStatement}><Printer size={20} aria-hidden="true" />طباعة كشف الحساب</OutlineAction>
         <button type="button" className="cl-btn-red" disabled={!view || !canPay || !viewingActive} onClick={openPayment} title={!canPay ? "ليس لديك صلاحية لإضافة دفعة" : !viewingActive && view ? "الفترة المحاسبية مغلقة" : undefined}>
           <Plus size={20} aria-hidden="true" />إضافة دفعة
         </button>
@@ -573,7 +598,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
         <div className="cl-empty" role="status"><p>جار تحميل حساب العميل...</p></div>
       ) : view ? (
         <>
-          <section className="cl-info">
+          <section className="cl-info" hidden={!!workspacePeriod}>
             <h2><UserRound size={36} fill="currentColor" aria-hidden="true" />حساب العميل</h2>
             <div className="cl-info-fields">
               <div className="cl-info-field"><UserRound size={22} aria-hidden="true" /><div><span>اسم العميل</span><strong>{view.customer.name}</strong></div></div>
@@ -582,6 +607,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
             </div>
           </section>
 
+          {workspacePeriod?<div className="fr-summary-grid"><FinancialSummary title="إجمالي الشغل" value={view.summary.totalWork}/><FinancialSummary title="إجمالي الدفعات" value={view.summary.totalPayments}/><FinancialSummary title="الرصيد الحالي" value={balance}/></div>:(
           <div className="cl-cards">
             <div className="cl-stat ops"><FileText size={42} strokeWidth={1.6} aria-hidden="true" /><div><span>عدد العمليات</span><strong>{money(view.summary.operationCount)}</strong></div></div>
             <div className="cl-stat work"><ShoppingCart size={42} strokeWidth={1.6} aria-hidden="true" /><div><span>إجمالي الشغل</span><strong dir="ltr">{money(view.summary.totalWork)}</strong></div></div>
@@ -589,6 +615,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
             <div className={`cl-stat bal ${cardTone}`}><Coins size={42} strokeWidth={1.6} aria-hidden="true" /><div><span>الرصيد الحالي</span><strong dir="ltr">{money(balance)}</strong></div></div>
           </div>
 
+)}
           {view.period.status === "closed" ? (
             <div className="cl-notice info" role="note">
               هذه فترة مغلقة (للعرض فقط).
@@ -613,9 +640,10 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
           <section className="cl-ledger">
             <div className="cl-ledger-head">
-              <h2><Layers size={26} aria-hidden="true" />كشف الحساب</h2>
+              <h2><Layers size={26} aria-hidden="true" />{workspacePeriod?"كشف حساب العميل":"كشف الحساب"}</h2>
               <span className="cl-ledger-sub">{view.period.carriedIn !== null ? "الرصيد الافتتاحي المرحّل" : "الرصيد الافتتاحي"}: <b dir="ltr">{money(view.period.carriedIn !== null ? view.period.carriedIn : view.period.openingBalance)}</b></span>
             </div>
+            {workspacePeriod?<div className="fr-table-scroll"><table className="fr-customer-table"><thead><tr>{["التاريخ","رقم الإيصال","البيان","طرف","رقم الأوردر","طريقة الدفع","مدين","دائن","الرصيد"].map(title=><th key={title}>{title}</th>)}</tr></thead><tbody>{view.rows.map(row=><tr key={row.id}><td>{dayLabel(row.txn_date_text)}</td><td>{row.receipt_number||"—"}</td><td>{row.description||typeLabel(row)}</td><td>{row.party||view.customer.party||"—"}</td><td><OrderReference id={row.order_id} number={row.order_number} onOpen={onOrderClick}/></td><td>{row.payment_method||"—"}</td><td>{row.debit?money(row.debit):"—"}</td><td>{row.credit?money(row.credit):"—"}</td><td>{money(row.balance)}</td></tr>)}{!view.rows.length&&<tr><td colSpan={9} className="fr-empty">لا توجد حركات في هذه الفترة</td></tr>}</tbody></table></div>:(
             <div className="cl-table-wrap">
               <table className="cl-table">
                 <thead><tr>{COLUMNS.map((c) => <th key={c}>{c}</th>)}</tr></thead>
@@ -651,9 +679,10 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
                 </tbody>
               </table>
             </div>
+)}
           </section>
 
-          <div className="cl-legend">
+          <div className="cl-legend" hidden={!!workspacePeriod}>
             <div className="cl-legend-item"><span className="cl-pill work">شغل =</span><span>قيمة أوردر / شغل للعميل</span></div>
             <div className="cl-legend-item"><span className="cl-pill pay">دفعة =</span><span>عملية دفع من العميل</span></div>
             <div className="cl-note">

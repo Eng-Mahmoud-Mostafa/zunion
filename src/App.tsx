@@ -1,3 +1,4 @@
+import FinanceReferenceDashboard from "./components/FinanceReferenceDashboard";
 import FinancialWorkspaces from "./components/FinancialWorkspaces";
 import { creatorName as orderCreatedBy } from "./lib/creatorName";
 import { logoutKey, clearAuthCaches } from "./lib/authLifecycle";
@@ -8499,6 +8500,7 @@ function FinancePage({ session }: { session: Session }) {
 
 function FinancePageModern({ session, period, onOrderClick }: { session: Session; period: string; onOrderClick?:(id:string)=>void }) {
   const month = period;
+  const [formOpen,setFormOpen]=useState(false);
   const [account, setAccount] = useState("");
   const [transactionType, setTransactionType] = useState<"مصروف" | "إيراد">("مصروف");
   const [formDate, setFormDate] = useState(`${period}-01`);
@@ -8560,6 +8562,7 @@ function FinancePageModern({ session, period, onOrderClick }: { session: Session
       setAmount(0);
       setExpenseType("");
       setNotice("تم حفظ المعاملة بنجاح");
+      setFormOpen(false);
       setReloadKey((key) => key + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر حفظ المعاملة.");
@@ -8600,22 +8603,15 @@ function FinancePageModern({ session, period, onOrderClick }: { session: Session
   if (loading && !data) return <LoadingPanel />;
   if (!data) return <ErrorPanel message={error || "تعذر تحميل البيانات."} />;
 
-  return (
-    <div className="stack finance-screen finance-modern">
-      {loading && <p role="status">جارٍ تحديث البيانات...</p>}
-      <section className="finance-hero">
-        <div className="finance-title">
-          <h2>مصروفات وإيرادات</h2>
-
-        </div>
-        <div className="finance-stat-row">
-          <StatCard title="إجمالي الإيرادات" value={formatMoney(data.incomeTotal)} />
-          <StatCard title="صافي الدخل" value={formatMoney(data.netTotal)} />
-          <StatCard title="إجمالي المصروفات" value={formatMoney(data.expenseTotal)} tone="danger" />
-        </div>
-      </section>
-
-      {(hasPermission(session,"expenses.create") || hasPermission(session,"revenues.create")) && <section className="panel finance-form-card">
+  return <div className="stack finance-screen finance-reference">
+    {loading&&<p role="status">جارٍ تحديث البيانات...</p>}
+    {notice&&<p className="success-note" role="status">{notice}</p>}
+    {error&&<p className="notice" role="alert">{error}</p>}
+    <FinanceReferenceDashboard data={data} period={period} canIncome={hasPermission(session,"revenues.create")} canExpense={hasPermission(session,"expenses.create")} onAdd={kind=>{setTransactionType(kind);setFormOpen(true);}}>
+      <div className="finance-toolbar"><button disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-100))}>السابق</button><span>{data.total?offset+1:0} — {Math.min(offset+100,data.total)} / {data.total}</span><button disabled={offset+100>=data.total} onClick={()=>setOffset(offset+100)}>التالي</button>{canPrintFinance&&<button className="ghost-btn" onClick={printAllTransactions}>طباعة الصفحة</button>}<label>مصدر الدفع<select value={account} onChange={e=>{setAccount(e.target.value);setOffset(0);}}><option value="">الكل</option>{data.sources.map(source=><option key={source.name}>{source.name}</option>)}</select></label></div>
+    </FinanceReferenceDashboard>
+    {formOpen&&<DraggableDialog modal portal overlayClassName="finance-lock-overlay" dialogClassName="fr-entry-dialog" headClassName="finance-window-head" title={<h2>{transactionType==="إيراد"?"إضافة إيراد":"إضافة مصروف"}</h2>} ariaLabel={transactionType==="إيراد"?"إضافة إيراد":"إضافة مصروف"} closeDisabled={saving} onClose={()=>setFormOpen(false)}>
+<section className="panel finance-form-card">
         <div className="panel-head">
           <h2>إضافة معاملة جديدة</h2>
           <div className="finance-type-actions">
@@ -8627,12 +8623,7 @@ function FinancePageModern({ session, period, onOrderClick }: { session: Session
           <label>نوع المصروف
             <select value={expenseType} onChange={(event) => setExpenseType(event.target.value)}>
               <option value="">اختر نوع المصروف</option>
-              <option value="سامح">سامح</option>
-              <option value="كاش">كاش</option>
-              <option value="احمد">احمد</option>
-              <option value="رضا">رضا</option>
-              <option value="كريم">كريم</option>
-              <option value="إيراد">إيراد</option>
+              {["شراء خامات","سلف","مكافآت","مصاريف نثرية"].map(name=><option key={name} value={name}>{name}</option>)}
             </select>
           </label>
           <label>المبلغ *
@@ -8654,39 +8645,16 @@ function FinancePageModern({ session, period, onOrderClick }: { session: Session
           </div>
           <div className="finance-save-row">
             <button disabled={saving || !hasPermission(session,transactionType==="إيراد"?"revenues.create":"expenses.create")} className="primary-btn" type="submit">{saving?"جارٍ الحفظ...":"حفظ المعاملة"}</button>
-            <button className="zl-btn-ghost" type="button" onClick={() => { setDescription(""); setAmount(0); setExpenseType(""); }}>إلغاء</button>
+            <button className="zl-btn-ghost" type="button" onClick={() => setFormOpen(false)}>إلغاء</button>
           </div>
         </fieldset></form>
         {notice && <p className="success-note">{notice}</p>}
         {error && <p className="notice">{error}</p>}
       </section>
 
-      }
-      <section className="panel"><h3>صافي مصادر الدفع</h3><div className="finance-stat-row">{data.sources.map(source=><StatCard key={source.name} title={source.name} value={formatMoney(source.net)} />)}</div></section>
-      <section className="finance-toolbar">
-        <button className="primary-btn compact" type="button" onClick={() => setAccount("")}>بحث</button>
-        {canPrintFinance && <button className="ghost-btn compact" type="button" onClick={printAllTransactions}>طباعة الصفحة</button>}
-        {data.sources.map(({name}) => <button key={name} className={account === name ? "account-filter active" : "account-filter"} onClick={() => {setAccount(account === name ? "" : name);setOffset(0);}}>{name}</button>)}
-      </section>
 
-      <section className="table-wrap accounts-table finance-table">
-        <table>
-          <thead><tr>{["التاريخ", "نوع المصروف", "البيان", "المبلغ", "الحساب / الوجهة", "اسم العميل", "رقم التفصيل", "المضاف", "التاريخ", "الإجراءات"].map((head, index) => <th key={`${head}-${index}`}>{head}</th>)}</tr></thead>
-          <tbody>
-            {data.transactions.length === 0 && <EmptyRow colSpan={10} />}
-            {data.transactions.map((record) => <tr key={record.id}><td>{formatDateArabic(record.date)}</td><td>{record.expense_type || record.transaction_type || record.kind || "-"}</td><td>{record.description || "-"}</td><td className={String(record.transaction_type || record.kind).includes("مصروف") ? "danger-text" : ""}>{formatMoney(record.amount ?? record.value ?? record.total)}</td><td><span className="mini-pill">{record.account_destination || "-"}</span></td><td>{record.customer_name || "-"}</td><td>{record.order_id?<button type="button" className="cd-client-link" disabled={!onOrderClick} onClick={()=>onOrderClick?.(record.order_id!)}>{record.detail_number || "فتح الأوردر"}</button>:record.detail_number || "-"}</td><td>{record.added_by || "-"}</td><td>{formatDateArabic(record.created_at)}</td><td>{canPrintFinance && <button className="ghost-btn compact" type="button" onClick={() => printTransaction(record)}>طباعة</button>}</td></tr>)}
-          </tbody>
-        </table>
-      </section>
-
-      <div className="finance-toolbar"><button disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-100))}>السابق</button><span>{data.total?offset+1:0} — {Math.min(offset+100,data.total)} / {data.total}</span><button disabled={offset+100>=data.total} onClick={()=>setOffset(offset+100)}>التالي</button></div>
-      <section className="finance-bottom-totals">
-        <StatCard title="إجمالي الإيرادات" value={formatMoney(data.incomeTotal)} />
-        <StatCard title="صافي الدخل" value={formatMoney(data.netTotal)} />
-        <StatCard title="إجمالي المصروفات" value={formatMoney(data.expenseTotal)} tone="danger" />
-      </section>
-    </div>
-  );
+    </DraggableDialog>}
+  </div>;
 }
 
 function ReportsPage({ session }: { session: Session }) {
@@ -10216,7 +10184,7 @@ function ZunionApp() {
       case "customerAccounts":
         return <CustomerAccountsPage orders={orders} customers={customers} session={session} onOrderClick={onOrderNumberClick} />;
       case "finance":
-        return <FinancialWorkspaces renderTransactions={(period,permissions)=><FinancePageModern period={period} onOrderClick={onOrderNumberClick} session={{...session,permissions:permissions as PermissionKey[]}} />} renderCustomer={(period,permissions)=><CustomerLedgerPage workspacePeriod={period} permissions={permissions} customers={customers} parties={parties.filter(item=>item.active).map(item=>item.name)} session={session} onOrderClick={onOrderNumberClick} />} />;
+        return <FinancialWorkspaces onOrderClick={onOrderNumberClick} renderTransactions={(period,permissions)=><FinancePageModern period={period} onOrderClick={onOrderNumberClick} session={{...session,permissions:permissions as PermissionKey[]}} />} renderCustomer={(period,permissions)=><CustomerLedgerPage workspacePeriod={period} permissions={permissions} customers={customers} parties={parties.filter(item=>item.active).map(item=>item.name)} session={session} onOrderClick={onOrderNumberClick} />} />;
       case "reports":
         return <ReportsPage session={session} />;
       case "import":

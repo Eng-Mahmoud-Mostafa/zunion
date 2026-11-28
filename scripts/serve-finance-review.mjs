@@ -18,7 +18,7 @@ const permissions = [
 ];
 const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import FinancialWorkspaces from './src/components/FinancialWorkspaces';import {FinancePageModern} from './src/App';import CustomerLedgerPage from './src/components/CustomerLedgerPage';import './src/styles.css';
 const session={role:'Master',username:'test',email:'test@isolated.invalid',fullName:'Local review',permissions:${JSON.stringify(permissions)}};
-createRoot(document.getElementById('root')).render(<FinancialWorkspaces renderTransactions={(period,permissions)=><FinancePageModern session={{...session,permissions}} period={period} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>} renderCustomer={(period,permissions)=><CustomerLedgerPage workspacePeriod={period} permissions={permissions} customers={[{id:'11111111-1111-4111-8111-111111111111',client_name:'عميل اختبار محلي',client_code:'C-1',source_person:'طرف محلي'}]} parties={['طرف محلي']} session={session} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>}/>);`;
+createRoot(document.getElementById('root')).render(<FinancialWorkspaces renderTransactions={(period,permissions)=><FinancePageModern session={{...session,permissions}} period={period} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>} renderCustomer={(period,permissions)=><CustomerLedgerPage workspacePeriod={period} permissions={permissions} customers={[{id:'11111111-1111-4111-8111-111111111111',client_name:'عميل اختبار محلي',client_code:'C-1',source_person:'طرف محلي'}]} parties={['طرف محلي']} session={session} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>);`;
 const bundle = await build({
   stdin: { contents: entry, resolveDir: process.cwd(), loader: "tsx" },
   bundle: true,
@@ -109,6 +109,21 @@ createServer(async (req, res) => {
     return send({ message: "كلمة مرور الصيانة" }, 423);
   if (url.pathname === "/api/finance/years")
     return send({ years: [2026, 2025] });
+  if (url.pathname === "/api/finance/suppliers")
+    return send({
+      suppliers: [
+        {
+          id: "99999999-9999-4999-8999-999999999999",
+          name: "مورد اختبار محلي",
+        },
+      ],
+    });
+  if (url.pathname.startsWith("/api/finance/suppliers/")) {
+    const filtered=records.filter(r=>r.supplier_id===url.pathname.split("/")[4]&&r.date>=url.searchParams.get("from")&&r.date<url.searchParams.get("to"));
+    const income=filtered.filter(r=>["income","إيراد"].includes(r.transaction_type)).reduce((sum,r)=>sum+Math.round(Number(r.amount)*100),0)/100;
+    const expense=filtered.filter(r=>["expense","مصروف"].includes(r.transaction_type)).reduce((sum,r)=>sum+Math.round(Number(r.amount)*100),0)/100;
+    return send({transactions:filtered,incomeTotal:income,expenseTotal:expense,netTotal:Math.round((income-expense)*100)/100,total:filtered.length});
+  }
   if (url.pathname === "/api/finance/transactions") {
     if (req.method === "POST") {
       let body = "";
@@ -173,7 +188,7 @@ createServer(async (req, res) => {
       },
       closing: null,
       summary: {
-        operationCount: 1,
+        operationCount: 2,
         totalWork: 125.5,
         totalPayments: 25.25,
         currentBalance: 100.25,
@@ -193,8 +208,9 @@ createServer(async (req, res) => {
           quantity: 1,
           price: 125.5,
         },
+        {id:"local-payment",kind:"payment",source:"ledger",txn_date_text:"2026-11-13",order_id:"local-order",order_number:"00001",description:"دفعة اختبار محلي",receipt_number:"TEST-1",payment_method:"مصدر محلي",debit:0,credit:25.25,balance:100.25,quantity:0,price:0},
       ],
-      total: 1,
+      total: 2,
       hasMore: false,
     });
   if (url.pathname.startsWith("/api/"))

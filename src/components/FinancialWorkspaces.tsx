@@ -1,3 +1,4 @@
+import SupplierLedgerPage from "./SupplierLedgerPage";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { DraggableDialog } from "./DraggableDialog";
@@ -22,15 +23,22 @@ type Status = {
   expiresAt: string | null;
   permissions: string[];
 };
-type Workspace = { period: string; tab: number; front: number };
+type Workspace = {
+  period: string;
+  tab: number;
+  front: number;
+  supplierOpened?: boolean;
+};
 type Props = {
   renderTransactions: (period: string, permissions: string[]) => ReactNode;
   renderCustomer: (period: string, permissions: string[]) => ReactNode;
+  onOrderClick?: (id: string) => void;
 };
 
 export default function FinancialWorkspaces({
   renderTransactions,
   renderCustomer,
+  onOrderClick,
 }: Props) {
   const [status, setStatus] = useState<Status | null>(null),
     [years, setYears] = useState<number[]>([]),
@@ -350,7 +358,13 @@ export default function FinancialWorkspaces({
                     onClick={() =>
                       setWindows((ws) =>
                         ws.map((x) =>
-                          x.period === w.period ? { ...x, tab: i } : x,
+                          x.period === w.period
+                            ? {
+                                ...x,
+                                tab: i,
+                                supplierOpened: x.supplierOpened || i === 2,
+                              }
+                            : x,
                         ),
                       )
                     }
@@ -372,10 +386,13 @@ export default function FinancialWorkspaces({
                 )}
               </div>
               <div hidden={w.tab !== 2} role="tabpanel">
-                <section className="panel">
-                  <h2>يومية المورد</h2>
-                  <p className="notice">يومية المورد غير متاحة حالياً.</p>
-                </section>
+                {w.supplierOpened && (
+                  <SupplierLedgerPage
+                    period={w.period}
+                    permissions={status?.permissions ?? []}
+                    onOrderClick={onOrderClick}
+                  />
+                )}
               </div>
             </div>
           </DraggableDialog>

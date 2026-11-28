@@ -54,28 +54,35 @@ export function financeRange(from: unknown, to: unknown) {
   return { from: start, to: end };
 }
 
-export async function financialRows(rest: Rest, from: string, to: string) {
+export async function financialRows(
+  rest: Rest,
+  from: string,
+  to: string,
+  supplierId?: string,
+) {
   const original: Row[] = [];
   // Fetch only the requested period. REST's default 1000-row cap must never
   // silently truncate the totals. Fail visibly if the controlled bound is hit.
   for (let offset = 0; offset < 50000; offset += 500) {
     const rows = await rest<Row[]>(
-      `transactions?select=*&date=gte.${from}&date=lt.${to}&order=date.asc,id.asc&offset=${offset}&limit=500`,
+      `transactions?select=*&date=gte.${from}&date=lt.${to}&order=date.asc,id.asc&offset=${offset}&limit=500${supplierId ? `&supplier_id=eq.${supplierId}` : ""}`,
     );
     original.push(...rows);
     if (rows.length < 500) break;
     if (offset === 49500) throw new Error("الفترة كبيرة جداً. اختر فترة أقصر");
   }
-  const { rows: payments } = await query(
-    `select 'customer-payment:'||t.id::text as id,'income' as transaction_type,
+  const { rows: payments } = supplierId
+    ? { rows: [] }
+    : await query(
+        `select 'customer-payment:'||t.id::text as id,'income' as transaction_type,
  to_char(t.txn_date,'YYYY-MM-DD') as date,t.description,t.credit::text as amount,'دفعة عميل' as expense_type,
  ''::text as account_destination,
  c.name as customer_name,t.customer_id,t.order_id,null::text as detail_number,t.created_at
  from customer_account_transactions t join customers c on c.id=t.customer_id
  where t.entry_type='payment' and t.order_id is null and t.txn_date >= $1::date and t.txn_date < $2::date
  order by t.txn_date,t.id`,
-    [from, to],
-  );
+        [from, to],
+      );
   return [...original, ...payments];
 }
 

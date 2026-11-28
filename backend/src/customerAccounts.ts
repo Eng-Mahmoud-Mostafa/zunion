@@ -223,8 +223,12 @@ export async function listTransactions(
 
   const { rows } = await query<CustomerTransactionRow>(
     `with ${ctes}
-     select s.*, sum(s.debit-s.credit) over(order by s.txn_date,s.created_at,s.id) as running_movement, to_char(s.txn_date, 'YYYY-MM-DD') as txn_date_text
+     select s.*, sum(s.debit-s.credit) over(order by s.txn_date,s.created_at,s.id) as running_movement, to_char(s.txn_date, 'YYYY-MM-DD') as txn_date_text,
+       to_jsonb(receipt_meta)->>'receipt_number' as receipt_number,
+       coalesce(nullif(to_jsonb(receipt_meta)->>'payment_method',''),nullif(to_jsonb(order_meta)->>'custom_payment_method',''),to_jsonb(order_meta)->>'payment_method') as payment_method
      from (${union}) s
+     left join customer_account_transactions receipt_meta on receipt_meta.id=case when s.source='ledger' then s.id::uuid else null end
+     left join orders order_meta on order_meta.id=s.order_id
      order by s.txn_date, s.created_at, s.id
      limit $${params.length + 1} offset $${params.length + 2}`,
     [...params, limit, offset],

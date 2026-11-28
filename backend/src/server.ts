@@ -1,4 +1,4 @@
-import { decimalSum, financeRange, readFinancialPeriod, invalidateFinancialReads, summarizeRows, availableYears } from "./financeRead.js";
+import { decimalSum, financeRange, financialRows, readFinancialPeriod, invalidateFinancialReads, summarizeRows, availableYears } from "./financeRead.js";
 import { authorizeSession, permissionsForProfile } from "./authorization.js";
 import { maintenanceStatus, requireMaintenance, unlockMaintenance } from "./financeMaintenance.js";
 import { CREATOR_NAME_SQL, CREATOR_NAME_JOIN, resolveOrderCreators, resolveArchivedCreators } from "./creatorNames.js";
@@ -2997,6 +2997,7 @@ const financeTransactionBody = z.object({
   expense_type: z.string().max(100).default(""),
   account_destination: z.string().trim().min(1).max(100),
   client_key: z.string().uuid(),
+  supplier_id: z.string().uuid().optional(),
 });
 function normalizeTransactionType(value: string) { return value === "إيراد" || value === "income" ? "income" : "expense"; }
 
@@ -3012,7 +3013,7 @@ app.get("/api/finance/customer-ledger/:customerId", requireAppPermission("custom
   const statement=await listTransactions(id.data,{from,to:last,limit:100,offset,excludeDrafts:true});
   const {rows:periods}=await query("select * from customer_account_periods where customer_id=$1 order by seq",[id.data]);
   const active=periods.find(p=>p.status==='active');
-  const rows=statement.transactions.map(row=>({...row,kind:row.entry_type,balance:Number(decimalSum([statement.openingBalance,(row as any).running_movement]))}));
+  const rows=statement.transactions.map(row=>({...row,kind:row.entry_type,party:customers[0].party,payment_method:(row as any).payment_method||row.description?.match(/^طريقة الدفع: ([^—]+)/)?.[1]?.trim()||null,balance:Number(decimalSum([statement.openingBalance,(row as any).running_movement]))}));
   res.json({customer:customers[0],periods,period:{id:active?.id??"",seq:active?.seq??0,status:active?.status??"closed",openingBalance:statement.openingBalance,closingBalance:statement.balance,opened_at:from,closed_at:null,carriedIn:statement.openingBalance,snapshotClosing:null,driftAfterClose:0,minOpenDate:null,legacyClose:false},closing:null,
    summary:{totalWork:statement.totalDebit,totalPayments:statement.totalCredit,currentBalance:statement.balance,operationCount:statement.total},rows,total:statement.total,hasMore:statement.hasMore});
  }catch(error){return sendLedgerError(res,error,"تعذر تحميل حساب العميل لهذه الفترة");}
@@ -3025,6 +3026,24 @@ app.get("/api/finance/report", requireAppPermission("reports.view"), async (req,
   const rows=await readFinancialPeriod(supabaseRest,`${year}-01-01`,`${year+1}-01-01`);
   res.json({monthlyRows:Array.from({length:12},(_,i)=>{const month=`${year}-${String(i+1).padStart(2,"0")}`;const summary=summarizeRows(rows.filter(row=>String(row.date).startsWith(month)));return {month,income:summary.incomeTotal,expense:summary.expenseTotal,net:summary.netTotal};})});
  }catch{res.status(503).json({message:"تعذر تحميل التقرير المالي"});}
+});
+
+app.get("/api/finance/suppliers", requireFinanceSession, async (_req,res)=>{
+ try {const suppliers=await supabaseRest<Array<{id:string;name:string}>>("suppliers?select=id,name&order=name.asc&limit=500");res.json({suppliers});}
+ catch {res.status(503).json({code:"SUPPLIER_SOURCE_UNAVAILABLE",message:"تعذر الوصول إلى سجلات الموردين الحالية. لم يتم عرض أرصدة افتراضية."});}
+});
+app.get("/api/finance/suppliers/:supplierId/ledger", requireFinanceSession, async (req,res)=>{
+ const id=z.string().uuid().safeParse(param(req.params.supplierId));if(!id.success)return res.status(400).json({message:"معرّف المورد غير صالح"});
+ try {
+  const {from,to}=financeRange(req.query.from,req.query.to);const offset=Number(req.query.offset??0);
+  if(!Number.isInteger(offset)||offset<0)return res.status(400).json({message:"حدود الصفحة غير صحيحة"});
+  const suppliers=await supabaseRest<Array<{id:string}>>(`suppliers?select=id&id=eq.${id.data}&limit=1`);
+  if(!suppliers.length)return res.status(404).json({message:"المورد غير موجود"});
+  const summary=summarizeRows(await financialRows(supabaseRest,from,to,id.data),"",offset,100);
+  const orderIds=[...new Set(summary.transactions.map(row=>row.order_id).filter((value):value is string=>typeof value==="string"&&z.string().uuid().safeParse(value).success))];
+  if(orderIds.length){const orders=await supabaseRest<Array<{id:string;order_number:string}>>(`orders?select=id,order_number&id=in.(${orderIds.join(",")})`);const numbers=new Map(orders.map(row=>[row.id,row.order_number]));for(const row of summary.transactions)if(row.order_id)row.detail_number=numbers.get(row.order_id)??row.detail_number;}
+  res.json(summary);
+ }catch {res.status(503).json({code:"SUPPLIER_SOURCE_UNAVAILABLE",message:"تعذر تحميل حركات المورد من السجلات الحالية"});}
 });
 
 app.get("/api/finance/years", requireFinanceSession, async (_req,res) => {
@@ -3057,6 +3076,13 @@ app.post("/api/finance/transactions", requireFinanceSession, async (req, res) =>
   try {
     let rows = await supabaseRest<Array<Record<string, unknown>>>(path);
     if (!rows.length) {
+      if(transaction.supplier_id){
+       const suppliers=await supabaseRest<Array<{id:string}>>(`suppliers?select=id&id=eq.${transaction.supplier_id}&limit=1`);
+       if(!suppliers.length)return res.status(404).json({error:"المورد غير موجود"});
+       // Verify the actual supplier link column before a write. Never strip it
+       // and accidentally save an unassigned financial movement.
+       await supabaseRest(`transactions?select=id&supplier_id=eq.${transaction.supplier_id}&limit=1`);
+      }
       try { rows = await supabaseRest<Array<Record<string, unknown>>>("transactions", {method:"POST", body:JSON.stringify([{id,...transaction}])}); }
       catch { rows = await supabaseRest<Array<Record<string, unknown>>>(path); if (!rows.length) throw new Error("persistence failed"); }
     }

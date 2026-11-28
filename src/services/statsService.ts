@@ -292,6 +292,7 @@ export async function createTransaction(input: {
   account_destination: string;
   added_by?: string;
   client_key: string;
+  supplier_id?: string;
 }) {
   const response = await fetch("/api/finance/transactions", {
     method: "POST",

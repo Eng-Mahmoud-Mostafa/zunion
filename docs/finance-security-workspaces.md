@@ -10,7 +10,7 @@ Status on 2026-11-28: source repairs and isolated validation implemented. **Not 
 - Server maintenance verification uses a protected salted scrypt verifier, shared PostgreSQL rate counters and random, hashed, session-bound unlock tokens. Unlock lifetime is at most 15 minutes or the remaining login lifetime. Cookies are HttpOnly, SameSite Strict, Secure in production. Configuration generations invalidate old unlocks. The requested password is configured as a verifier only in ignored local server environment files; no raw password or verifier is compiled into the client.
 - Year then Arabic month selection opens a unique floating monthly window using `DraggableDialog`. Drag/resize/minimize/maximize/restore/close, retained tabs/filters/form state, existing-window focus, open-window launcher and mobile fullscreen layout are provided. No comparison feature exists.
 - General transactions use bounded period reads, page navigation and decimal-string/integer summation; internal transfer types are excluded from cash totals. A customer monthly statement reuses the existing deduplicated order/manual ledger, with an opening balance and database running totals. Backdating a new customer posting before its current accounting period is rejected; retries of an already persisted posting still work after period closure.
-- Monetary display preserves two decimal places. Order links use the existing order-details handler. The general print action explicitly prints the displayed page. Customer printing refuses to present a partial paginated statement as complete; narrow the date range to 100 rows or fewer.
+- Monetary display preserves two decimal places. Order links use the existing order-details handler. The general print action explicitly prints the displayed page. Monthly customer printing follows every filtered page (up to a controlled 50,000-row bound), checks totals for changes during collection, and refuses to print an incomplete statement. Monthly print columns match the approved customer screenshot.
 
 ## Actual production access findings
 
@@ -20,17 +20,19 @@ Status on 2026-11-28: source repairs and isolated validation implemented. **Not 
 - The deployed `/api/health` returned database `ok`. That establishes a working backend connection, but grants no ability to inspect its policies, compare its permission stores, or certify financial data preservation.
 - Accordingly, **actual production RLS policies, anonymous financial rejection and before/after production record fingerprints remain unverified**. No production migration or deployment was attempted.
 
-## Missing approved inputs and unfinished features
+## Approved screenshots received; remaining release work
 
-All three approved images are absent from the supplied attachments:
+All three screenshot references were received and inspected on 2026-11-28:
 
-1. الحركات المالية (first screenshot).
-2. يومية المورد (second screenshot).
-3. حساب يومية العميل (third screenshot).
+1. الحركات المالية: green income, red expenses, blue net, configured source cards, separate income/expense tables, expense category controls and period actions.
+2. يومية المورد: supplier/date controls, income/expense/print actions, three summaries and the eight-column ledger.
+3. حساب يومية العميل: customer/party/date controls, three summaries and the nine-column ledger with clickable order references.
 
-The existing finance and customer designs are reused; visual fidelity to the missing screenshots is not certified. The checked-in schema contains no supplier entity or transaction-to-supplier relationship. The supplier tab explicitly reports unavailable; it does not manufacture suppliers, reuse customer identities as suppliers, or show invented balances. Implement the approved supplier view after inspecting the actual schema and reference.
+The monthly interfaces now implement these layouts without copying sample accounts, amounts, receipts or relationships into live data. Window chrome and removal of redundant month/year selectors follow the original workspace requirements. Existing standalone customer-account management retains its independent layout.
 
-Weekly/quarterly/annual financial close and net-transfer actions are also not implemented in the current finance dashboard. Existing customer-account period/transfer behavior is preserved separately and is not repurposed as global financial-period closing. Historical global accounting semantics and supplier/payment-source mappings require the live inventory before implementing those actions. No fabricated close/transfer controls were added.
+The supplier view now has authenticated server adapters for the existing source contract `suppliers(id,name)` and `transactions.supplier_id` in the original transaction REST database. Reads are scoped by supplier and dates and exclude customer-only receipt rows. Supplier mutation validates the supplier and link column before inserting the single financial record; missing source metadata produces an explicit failure, never an unassigned save. Order references are resolved from existing orders. This contract passes isolated tests but **has not been verified against the inaccessible production schema**. No supplier tables, supplier identities or synthetic financial records were created. A successful isolated fixture is not evidence of live supplier availability.
+
+Weekly/quarterly/annual financial close and net-transfer actions remain disabled pending verification of existing global accounting semantics. Existing customer-account period/transfer behavior is preserved separately and is not repurposed as global financial closing. Automatic receipt numbering, detailed quantity/unit-price metadata and configured payment-source relationships also require the live schema inventory; absent fields display a dash rather than an invented receipt or value. These are unfinished release requirements, and the branch must not be deployed as a completed financial module.
 
 The chosen source calculation is tested in isolation, but preserving all legitimate production grants still requires the read-only cross-store comparison. Neither conflicting store has been overwritten to force agreement.
 
@@ -41,7 +43,7 @@ The chosen source calculation is tested in isolation, but preserving all legitim
 3. Run `node scripts/audit-finance-production.mjs ABSOLUTE_PRIVATE_DIRECTORY` with `ZUNION_TARGET_ENV=production`, protected `DATABASE_URL`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY`/`SUPABASE_ANON_KEY`. It is read-only and records relation policies, table/column grants, inherited roles, SECURITY DEFINER routines, view inventory, anonymous probes and financial row fingerprints outside the checkout. Review views/functions individually; revoking base-table grants alone is not proof that all exposures are closed.
 4. Review and apply `supabase/migrations/20261128_finance_server_only.sql` to every verified business database involved. It saves original grants/RLS state in a private schema and revokes browser/public table and column access without editing financial rows. It adds period lookup indexes with a five-second lock timeout. It is repeatable. Do not run the full bootstrap schema over production as a substitute for this migration.
 5. Re-run the audit, verify actual anonymous/unauthorized rejection, and compare counts/fingerprints with the pre-migration inventory. `supabase/rollback_finance_server_only.sql` restores previous privileges/RLS state; it may reopen the old vulnerability and must only accompany a reviewed application rollback. Harmless lookup indexes remain in place on access rollback.
-6. Complete supplier and approved-layout acceptance checks, verify all live relationships/receipts/transfers, configure maintenance, then deploy a tested release candidate through the existing Vercel workflow and verify production. No fake financial records may be created in production.
+6. Verify the live supplier contract, detailed fields/receipt numbering, configured payment sources and global period actions; complete approved-layout acceptance checks and verify all live relationships/receipts/transfers; configure maintenance, then deploy a tested release candidate through the existing Vercel workflow and verify production. No fake financial records may be created in production.
 
 ## Maintenance configuration
 
@@ -67,3 +69,9 @@ Set `FINANCE_MAINTENANCE_ENABLED=false` to remove the password gate and sidebar 
 - Playwright against `scripts/serve-finance-review.mjs` (loopback only, in-memory fixtures): incorrect/correct unlock, year then month, exactly three tabs, empty month, order callback, drag, resize, maximize/restore, minimize/restore, multiple months, existing-window focus with retained position/selected tab and a 390px mobile viewport. A rejected save retained the entered amount/description and two existing rows; retry after clearing the injected failure produced exactly one third row and updated the confirmed totals. These fixture tests do not constitute production accounting or screenshot approval.
 
 No production data-integrity verification, production policy repair, supplier acceptance or deployment success is claimed by these local results.
+
+### Screenshot follow-up validation
+
+The isolated security suite additionally verifies supplier/date scoping, rejection of anonymous supplier reads, supplier-linked persistence and rejection without a supplier source. Screenshot-driven local review uses only loopback fixtures. No sample values from the screenshots are production records.
+
+Browser print verification also confirmed the nine approved customer columns, both filtered fixture rows, and a closing balance of 100.25 from work of 125.50 less payments of 25.25. This was a loopback-only fixture, not a production transaction. The supplier view retains its eight approved columns, and all three views retain exactly the three main tabs.

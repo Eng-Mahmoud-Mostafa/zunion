@@ -23,7 +23,8 @@ const db = new PGlite();
 let failDatabase = false,
   failRest = false,
   failTransactions = false,
-  loseInsertResponse = false;
+  loseInsertResponse = false,
+  failSupplierSource = false;
 const rows = new Map();
 const profile = {
   email: "finance@test.invalid",
@@ -79,6 +80,16 @@ globalThis.fetch = async (input, init = {}) => {
     }
     return json([role]);
   }
+  if (table === "suppliers") {
+    if (failSupplierSource)
+      return json({ message: "missing supplier source" }, 503);
+    const id = "99999999-9999-4999-8999-999999999999";
+    return json(
+      !u.searchParams.has("id") || u.searchParams.get("id") === "eq." + id
+        ? [{ id, name: "Isolated supplier" }]
+        : [],
+    );
+  }
   if (table === "transactions") {
     if (failTransactions)
       return json({ message: "injected persistence outage" }, 503);
@@ -87,7 +98,7 @@ globalThis.fetch = async (input, init = {}) => {
       if (rows.has(row.id)) return json({ code: "23505" }, 409);
       rows.set(row.id, { ...row, created_at: new Date().toISOString() });
       if (loseInsertResponse) {
-        loseInsertResponse = false;
+        (loseInsertResponse = false), (failSupplierSource = false);
         throw Error("injected lost response after commit");
       }
       return json([rows.get(row.id)], 201);
@@ -99,7 +110,13 @@ globalThis.fetch = async (input, init = {}) => {
       to = range.find((x) => x.startsWith("lt."))?.slice(3);
     return json(
       [...rows.values()]
-        .filter((r) => (!from || r.date >= from) && (!to || r.date < to))
+        .filter(
+          (r) =>
+            (!from || r.date >= from) &&
+            (!to || r.date < to) &&
+            (!u.searchParams.has("supplier_id") ||
+              r.supplier_id === u.searchParams.get("supplier_id").slice(3)),
+        )
         .slice(
           Number(u.searchParams.get("offset") || 0),
           Number(u.searchParams.get("offset") || 0) +
@@ -474,6 +491,51 @@ try {
     "disable/reenable invalidates unlock generation",
   );
   assert.equal(rows.size, 2);
+  process.env.FINANCE_MAINTENANCE_ENABLED = "false";
+  const supplierId = "99999999-9999-4999-8999-999999999999";
+  assert.equal(
+    (await request("/api/finance/suppliers", undefined, "")).status,
+    401,
+  );
+  const listed = await request("/api/finance/suppliers");
+  assert.equal((await listed.json()).suppliers[0].id, supplierId);
+  const supplierPayment = {
+    ...input,
+    client_key: crypto.randomUUID(),
+    supplier_id: supplierId,
+    amount: 7.25,
+  };
+  const posted = await request(endpoint, supplierPayment);
+  assert.equal(posted.status, 201, await posted.clone().text());
+  const supplierRow = (await posted.json()).transaction;
+  assert.equal(supplierRow.supplier_id, supplierId);
+  const ledger = await request(
+    `/api/finance/suppliers/${supplierId}/ledger?from=2026-11-01&to=2026-12-01`,
+  );
+  assert.equal(ledger.status, 200, await ledger.clone().text());
+  const supplierLedger = await ledger.json();
+  assert.equal(supplierLedger.transactions.length, 1);
+  assert.equal(supplierLedger.expenseTotal, 7.25);
+  assert.equal(supplierLedger.incomeTotal, 0);
+  failSupplierSource = true;
+  const oldSize = rows.size;
+  assert.equal(
+    (
+      await request(endpoint, {
+        ...supplierPayment,
+        client_key: crypto.randomUUID(),
+      })
+    ).status,
+    503,
+  );
+  assert.equal(
+    rows.size,
+    oldSize,
+    "missing supplier source cannot produce unassigned save",
+  );
+  assert.equal((await request("/api/finance/suppliers")).status, 503);
+  failSupplierSource = false;
+  rows.delete(supplierRow.id);
   // Actual PostgreSQL ACL behavior and preservation/rollback, using the checked-in migration.
   await db.exec(
     `create table transactions(id integer primary key,amount numeric,date date);insert into transactions(id,amount) values(1,17.25);alter table transactions enable row level security;create policy public_finance on transactions for select to anon using(true);grant usage on schema public to anon,authenticated;grant select on transactions to anon;grant select(amount) on transactions to authenticated;`,
