@@ -1,6 +1,6 @@
 # Financial security and workspaces — release blocked
 
-Status on 2026-11-28: source repairs and isolated validation implemented. **Not a completed production release.** No production financial records, policies, roles or configuration were changed. Do not push this branch into an automatic production deployment.
+Status on 2026-11-28: source repairs and isolated validation implemented. **Not a completed production release.** No production financial records or role assignments were changed. The reversible database grant repair has now been applied to the signed-in Zunion project; see the live audit update below. Do not push this branch into an automatic production deployment.
 
 ## Implemented locally
 
@@ -30,7 +30,7 @@ All three screenshot references were received and inspected on 2026-11-28:
 
 The monthly interfaces now implement these layouts without copying sample accounts, amounts, receipts or relationships into live data. Window chrome and removal of redundant month/year selectors follow the original workspace requirements. Existing standalone customer-account management retains its independent layout.
 
-The supplier view now has authenticated server adapters for the existing source contract `suppliers(id,name)` and `transactions.supplier_id` in the original transaction REST database. Reads are scoped by supplier and dates and exclude customer-only receipt rows. Supplier mutation validates the supplier and link column before inserting the single financial record; missing source metadata produces an explicit failure, never an unassigned save. Order references are resolved from existing orders. This contract passes isolated tests but **has not been verified against the inaccessible production schema**. No supplier tables, supplier identities or synthetic financial records were created. A successful isolated fixture is not evidence of live supplier availability.
+The supplier view now has authenticated server adapters for the existing source contract `suppliers(id,name)` and `transactions.supplier_id` in the original transaction REST database. Reads are scoped by supplier and dates and exclude customer-only receipt rows. Supplier mutation validates the supplier and link column before inserting the single financial record; missing source metadata produces an explicit failure, never an unassigned save. Order references are resolved from existing orders. This contract passes isolated tests but **was not satisfied by the subsequently inspected live Supabase schema**. No supplier tables, supplier identities or synthetic financial records were created. A successful isolated fixture is not evidence of live supplier availability.
 
 Weekly/quarterly/annual financial close and net-transfer actions remain disabled pending verification of existing global accounting semantics. Existing customer-account period/transfer behavior is preserved separately and is not repurposed as global financial closing. Automatic receipt numbering, detailed quantity/unit-price metadata and configured payment-source relationships also require the live schema inventory; absent fields display a dash rather than an invented receipt or value. These are unfinished release requirements, and the branch must not be deployed as a completed financial module.
 
@@ -68,10 +68,33 @@ Set `FINANCE_MAINTENANCE_ENABLED=false` to remove the password gate and sidebar 
 - Backend TypeScript build and frontend production build pass. The existing large-bundle warning remains.
 - Playwright against `scripts/serve-finance-review.mjs` (loopback only, in-memory fixtures): incorrect/correct unlock, year then month, exactly three tabs, empty month, order callback, drag, resize, maximize/restore, minimize/restore, multiple months, existing-window focus with retained position/selected tab and a 390px mobile viewport. A rejected save retained the entered amount/description and two existing rows; retry after clearing the injected failure produced exactly one third row and updated the confirmed totals. These fixture tests do not constitute production accounting or screenshot approval.
 
-No production data-integrity verification, production policy repair, supplier acceptance or deployment success is claimed by these local results.
+These local results do not certify production. The separate live access repair and unchanged row fingerprints are recorded below; supplier acceptance and deployment remain outstanding.
 
 ### Screenshot follow-up validation
 
 The isolated security suite additionally verifies supplier/date scoping, rejection of anonymous supplier reads, supplier-linked persistence and rejection without a supplier source. Screenshot-driven local review uses only loopback fixtures. No sample values from the screenshots are production records.
 
 Browser print verification also confirmed the nine approved customer columns, both filtered fixture rows, and a closing balance of 100.25 from work of 125.50 less payments of 25.25. This was a loopback-only fixture, not a production transaction. The supplier view retains its eight approved columns, and all three views retain exactly the three main tabs.
+
+## Live audit update after browser sign-in — 2026-11-28
+
+The browser authenticated to project `zqfgihbojybskqkcfuxq` (name `zunion`, branch `main`). This is different from the stale `qjpghivrxvwruxtvatcb` URL in the checked local/client configuration. The active project hostname resolves. The previous management-token 403 applies to the old CLI account and does not describe the now-working browser SQL access.
+
+Read-only live inspection confirmed `anon read orders` and `anon read transactions`, both SELECT USING true, with anonymous SELECT grants. All four inspected finance tables (`transactions`, `expenses`, `incomes`, `monthly_periods`) had zero rows. Each ordered-row fingerprint was `d41d8cd98f00b204e9800998ecf8427e`. No supplier/payment-source or customer-ledger/period tables were present in this Supabase project. There were no public SECURITY DEFINER functions or public views in the inspected inventory. Production queue/completion tables had RLS enabled with no granting policies; their broad browser grants were observed but not changed in this finance repair.
+
+Applied the tested `20261128_finance_server_only.sql` access repair through the authenticated SQL editor. Supabase's safeguard also enabled RLS on the private rollback table; the checked-in migration now explicitly includes that same protection. The backup contains 11 existing relation records under `zunion_security.finance_grants_20261128`. No financial-row INSERT, UPDATE or DELETE was executed, and no user/role assignments were changed.
+
+Post-repair verification for transactions/orders/expenses/incomes/monthly_periods: anonymous SELECT false, direct authenticated-role SELECT false, service-role SELECT true. Actual SQL reads under `SET LOCAL ROLE anon` and `SET LOCAL ROLE authenticated` both failed with SQLSTATE 42501 permission denied for transactions. The audit sessions were rolled back and verified restored to postgres. Counts and fingerprints of all four finance tables matched the pre-repair baseline.
+
+Read-only user-store comparison in this project: 18 users, 14 profiles, 14 matching usernames, zero role mismatches and zero override mismatches among matches. Seven configured roles were inspected without changing them. The four user-only records had no password credentials. Their identity mapping and the deployed backend's actual database binding still require reconciliation; these counts do not certify a separate backend store or justify overwriting identities.
+
+A direct connection using the observed session-pooler host and the protected configured password was attempted with TLS verification enabled. It stopped at SELF_SIGNED_CERT_IN_CHAIN, before database authentication, including with the operating system CA store. Certificate validation was not disabled. Direct database access, deployment environment alignment, and the outstanding financial schema/features remain release gates. The application has not been pushed or deployed by this work.
+
+
+### Verified TLS follow-up
+
+Downloaded the public CA certificate linked by the signed-in project's Database Settings from the official Supabase distribution host. Retrying the observed session-pooler connection with that CA and certificate/hostname validation enabled resolved the certificate-chain failure. The protected configured password was then rejected with PostgreSQL SQLSTATE 28P01. No password reset, credential rotation or repeated password guessing was performed. An authorized current database credential is required to continue the direct cross-store inventory and deployment binding reconciliation.
+
+The backend previously used `rejectUnauthorized: false`. Runtime, migration, seed and password-tool connection setup now share verified TLS configuration. Production always requires TLS; URL SSL parameters cannot override the driver's CA and verification settings. `DATABASE_SSL_CA` accepts a PEM certificate (including escaped newlines), or `DATABASE_SSL_CA_FILE` specifies the official certificate file. The official public certificate is outside the repository, and credentials remain outside Git. Provider-specific CA configuration must be supplied before deployment when system trust alone does not validate the database endpoint.
+
+`node backend/node_modules/tsx/dist/cli.mjs scripts/check-database-tls.ts` exercises pg's actual URL parser, production TLS requirements, custom CA preservation and rejection of insecure production modes. Finance security/client regression checks and the backend TypeScript build pass after this change.

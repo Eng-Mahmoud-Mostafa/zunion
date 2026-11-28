@@ -10,6 +10,7 @@ create table if not exists zunion_security.finance_grants_20261128 (
   relation_name text primary key, rls_enabled boolean not null, restore_sql text not null
 );
 revoke all on zunion_security.finance_grants_20261128 from public;
+alter table zunion_security.finance_grants_20261128 enable row level security;
 do $migration$
 declare t record; g record; restore text; role_name text; column_names text;
 begin

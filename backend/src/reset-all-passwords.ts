@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { databaseConnectionOptions } from "./databaseConnection.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const root = resolve(here, "..", "..");
@@ -94,7 +95,7 @@ async function resetSupabase(url: string, key: string, secret: string) {
 }
 
 async function resetLocal(databaseUrl: string, secret: string) {
-  const pool = new pg.Pool({ connectionString: databaseUrl, ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : false });
+  const pool = new pg.Pool(databaseConnectionOptions(databaseUrl, process.env.DATABASE_SSL === "true"));
   try {
     const { rows } = await pool.query<{ id: string; username: string | null; email: string | null; password_hash: string | null }>(
       `select id, username, email, password_hash from users order by created_at`,

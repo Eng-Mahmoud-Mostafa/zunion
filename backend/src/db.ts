@@ -1,5 +1,6 @@
 import { Pool, types, type QueryResultRow } from "pg";
 import { config, databaseConfigured } from "./config.js";
+import { databaseConnectionOptions } from "./databaseConnection.js";
 
 // Return `date` columns (e.g. orders.delivery_date) as the raw "YYYY-MM-DD" text.
 // The default parser builds a local-midnight Date, which serializes as a full ISO
@@ -15,8 +16,7 @@ export class DatabaseNotConfiguredError extends Error {
 
 const pool = databaseConfigured
   ? new Pool({
-      connectionString: config.databaseUrl,
-      ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+      ...databaseConnectionOptions(config.databaseUrl, config.databaseSsl),
     })
   : null;
 

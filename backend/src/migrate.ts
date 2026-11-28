@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { config, databaseConfigured } from "./config.js";
+import { databaseConnectionOptions } from "./databaseConnection.js";
 
 if (!databaseConfigured) {
   console.error("Cannot migrate: DATABASE_URL is not set.");
@@ -10,8 +11,7 @@ if (!databaseConfigured) {
 }
 
 const pool = new Pool({
-  connectionString: config.databaseUrl,
-  ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+  ...databaseConnectionOptions(config.databaseUrl, config.databaseSsl),
 });
 
 const here = path.dirname(fileURLToPath(import.meta.url));

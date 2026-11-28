@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { config } from "./config.js";
+import { databaseConnectionOptions } from "./databaseConnection.js";
 import { nextTokenVersion } from "./security.js";
 import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
 
@@ -139,8 +140,7 @@ async function seedLocal(force: boolean, dryRun: boolean, log: (msg: string) => 
   }
   const { default: pg } = await import("pg");
   const pool = new pg.Pool({
-    connectionString: databaseUrl,
-    ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+    ...databaseConnectionOptions(databaseUrl, config.databaseSsl),
   });
   try {
     log(`  Local database: ${databaseUrl.replace(/:[^:@/]+@/, ":***@")}`);
