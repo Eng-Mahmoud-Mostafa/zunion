@@ -59,16 +59,15 @@ export const roleDefaultPermissions: Record<string, PermissionKey[]> = {
   ],
 };
 
-export function effectivePermissions(user: { role?: string; permission_overrides?: { allow?: unknown; deny?: unknown } }): PermissionKey[] {
-  const base = new Set<PermissionKey>(roleDefaultPermissions[user.role ?? ""] ?? []);
-  const overrides = user.permission_overrides ?? {};
-  for (const value of Array.isArray(overrides.allow) ? overrides.allow : []) {
-    if (isPermissionKey(value)) base.add(value);
-  }
-  for (const value of Array.isArray(overrides.deny) ? overrides.deny : []) {
-    if (isPermissionKey(value)) base.delete(value);
-  }
-  return Array.from(base);
+/** One calculation: active configured role, allow overrides, then deny overrides.
+ * Master retains the application's existing protected full-access behavior. */
+export function effectivePermissions(user: { role?: string; permission_overrides?: { allow?: unknown; deny?: unknown } | null }, configured?: { status: string; permissions: unknown } | null): PermissionKey[] {
+  if (configured?.status !== "active") return [];
+  if (user.role === "Master") return [...allPermissionKeys];
+  const base = new Set<PermissionKey>((Array.isArray(configured.permissions) ? configured.permissions : []).filter(isPermissionKey));
+  for (const value of Array.isArray(user.permission_overrides?.allow) ? user.permission_overrides!.allow : []) if (isPermissionKey(value)) base.add(value);
+  for (const value of Array.isArray(user.permission_overrides?.deny) ? user.permission_overrides!.deny : []) if (isPermissionKey(value)) base.delete(value);
+  return [...base];
 }
 
 export function isPermissionKey(value: unknown): value is PermissionKey {
@@ -84,6 +83,7 @@ export function validatePermissions(values: unknown): PermissionKey[] {
   }
   return Array.from(unique);
 }
+
 
 export const MASTER_ROLE_NAME = "Master";
 

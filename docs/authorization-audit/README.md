@@ -1,6 +1,8 @@
 # Authorization synchronization audit — deployment gate
 
-Status: **audit completed; runtime upgrade blocked before implementation/deployment**.
+Status: **historical audit; production reconciliation still blocked**.
+
+Update 2026-11-28: source repairs now use the configured role-editor authority for fresh effective permissions and reject stale claims. The former vulnerability-reproduction script is now a regression test. See [financial security and workspaces](../finance-security-workspaces.md) for current implementation, test evidence and unresolved production-access blockers. The findings below describe the audited baseline; they do not certify current production stores.
 
 Baseline commit: `0ce686d`. This report distinguishes source findings and isolated reproductions from live database facts. No production roles, users, permissions, financial records or configuration were changed. No new permissions were granted or removed.
 

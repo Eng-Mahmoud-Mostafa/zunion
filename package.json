@@ -17,7 +17,8 @@
     "check:workflow-api": "node scripts/check-workflow-api.mjs",
     "check:workflow-ui": "node scripts/verify-workflow-controls.mjs",
     "check:machine-distribution": "node scripts/check-machine-distribution.mjs",
-    "check:machine-distribution-ui": "node scripts/verify-machine-distribution.mjs"
+    "check:machine-distribution-ui": "node scripts/verify-machine-distribution.mjs",
+    "check:finance-security": "node scripts/check-finance-security.mjs && node scripts/check-finance-client.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.88.0",

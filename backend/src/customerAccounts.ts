@@ -223,7 +223,7 @@ export async function listTransactions(
 
   const { rows } = await query<CustomerTransactionRow>(
     `with ${ctes}
-     select s.*, to_char(s.txn_date, 'YYYY-MM-DD') as txn_date_text
+     select s.*, sum(s.debit-s.credit) over(order by s.txn_date,s.created_at,s.id) as running_movement, to_char(s.txn_date, 'YYYY-MM-DD') as txn_date_text
      from (${union}) s
      order by s.txn_date, s.created_at, s.id
      limit $${params.length + 1} offset $${params.length + 2}`,
@@ -245,7 +245,7 @@ export async function listTransactions(
     openingBalance = Number(openRows[0]?.amount ?? 0);
 
     if (filters.from) {
-      const priorFilters: StatementFilters = { from: undefined, to: undefined, logo: undefined, entryType: undefined, q: undefined, orderId: filters.orderId };
+      const priorFilters: StatementFilters = { from: undefined, to: undefined, logo: undefined, entryType: undefined, q: undefined, orderId: filters.orderId, excludeDrafts: filters.excludeDrafts };
       const { sql: priorCtes, params: priorParams } = statementCtes(customerId, priorFilters);
       const priorUnion = unionSelect(priorCtes);
       const fromParam = priorParams.length + 1;
@@ -256,7 +256,7 @@ export async function listTransactions(
          where s.txn_date < $${fromParam}`,
         [...priorParams, filters.from],
       );
-      openingBalance += Number(priorRows[0]?.debit ?? 0) - Number(priorRows[0]?.credit ?? 0);
+      openingBalance = (Math.round(openingBalance*100) + Math.round(Number(priorRows[0]?.debit ?? 0)*100) - Math.round(Number(priorRows[0]?.credit ?? 0)*100))/100;
     }
   }
 
@@ -272,7 +272,7 @@ export async function listTransactions(
     openingDebit,
     openingCredit,
     openingBalance,
-    balance: openingBalance + totalDebit - totalCredit,
+    balance: (Math.round(openingBalance*100) + Math.round(totalDebit*100) - Math.round(totalCredit*100))/100,
   };
 }
 
@@ -300,13 +300,13 @@ export async function createTransaction(input: {
     // A committed payment remains the same payment even if the response was lost and
     // the account was closed before the client retried it.
     const { rows: dupRows } = await client.query<CustomerTransactionRow>(
-      "select * from customer_account_transactions where client_key=$1 limit 1",
+      "select *, to_char(txn_date, 'YYYY-MM-DD') as txn_date_text from customer_account_transactions where client_key=$1 limit 1",
       [input.clientKey],
     );
     if (dupRows[0]) {
       const existing = dupRows[0];
       if (existing.customer_id !== input.customerId || existing.entry_type !== input.entryType ||
-          existing.order_id !== input.orderId || Number(existing.debit) !== input.debit ||
+          existing.order_id !== input.orderId || existing.txn_date_text !== input.txnDate || existing.description !== input.description || Number(existing.debit) !== input.debit ||
           Number(existing.credit) !== input.credit) {
         throw periodError("مرجع العملية مستخدم لحركة مختلفة. أعد فتح النموذج.", "ZUNION_TRANSACTION_KEY_CONFLICT", 409);
       }
@@ -317,6 +317,8 @@ export async function createTransaction(input: {
     if (input.expectedPeriodId && input.expectedPeriodId !== activePeriodId) {
       throw periodError("هذه الفترة المحاسبية لم تعد نشطة. أعد تحميل الصفحة.", "ZUNION_PERIOD_CLOSED", 409);
     }
+    const {rows:activeDates}=await client.query("select to_char(opened_at at time zone 'Africa/Cairo', 'YYYY-MM-DD') as first_date from customer_account_periods where id=$1",[activePeriodId]);
+    if(activeDates[0]?.first_date && input.txnDate<activeDates[0].first_date)throw periodError("لا يمكن تسجيل حركة بتاريخ يسبق الفترة المحاسبية المفتوحة", "ZUNION_PERIOD_CLOSED",409);
     if (input.orderId) {
       const { rows } = await client.query<{ customer_id: string }>(
         "select customer_id from orders where id=$1",

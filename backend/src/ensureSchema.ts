@@ -1,3 +1,4 @@
+import { MAINTENANCE_DDL } from "./financeMaintenance.js";
 import { ORDER_CREATOR_DDL } from "./creatorNames.js";
 import { SESSION_REVOCATION_DDL } from "./sessionRevocation.js";
 import { WORKER_PROFILE_DDL } from "./workerProfile.js";
@@ -579,6 +580,7 @@ export async function ensureSchema(log: (msg: string) => void = console.log) {
       await client.query(ORDER_CREATOR_DDL);
     });
     await query(SESSION_REVOCATION_DDL);
+    await query(MAINTENANCE_DDL);
     await query(PRODUCTION_DDL);
     await query(MACHINE_SLOT_DDL);
     await reconcileMachineAssignments(log, false);

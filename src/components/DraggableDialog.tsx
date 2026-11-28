@@ -77,16 +77,20 @@ export type DraggableDialogProps = {
   windowControls?: boolean;
   /** Label of the compact bar shown while the window is minimized. */
   minimizedLabel?: string;
+  minimizedOffset?: number;
   /** Initial size for windows with controls (clamped to the viewport). */
   defaultSize?: Size;
   /** The area تكبير fills; defaults to the viewport. */
   maximizeBounds?: () => Rect | null;
   /** Changing this value brings the window to the front (restoring it if minimized). */
   frontSignal?: number;
+  /** Hide a protected window on expired access while retaining unsaved form state. */
+  suspended?: boolean;
 };
 
 export function DraggableDialog({
   title,
+  suspended = false,
   onClose,
   children,
   overlayClassName,
@@ -105,6 +109,7 @@ export function DraggableDialog({
   onSave,
   windowControls = false,
   minimizedLabel,
+  minimizedOffset = 0,
   defaultSize,
   maximizeBounds,
   frontSignal,
@@ -400,8 +405,8 @@ export function DraggableDialog({
         maxWidth: `calc(100vw - ${2 * EDGE}px)`,
         // Minimized windows stay laid out (keeping scroll positions and every
         // nested editor mounted) but are hidden and ignore the pointer.
-        visibility: !pos || mode === "minimized" ? "hidden" : undefined,
-        pointerEvents: mode === "minimized" ? "none" : undefined,
+        visibility: suspended || !pos || mode === "minimized" ? "hidden" : undefined,
+        pointerEvents: suspended || mode === "minimized" ? "none" : undefined,
       };
 
   const controls = windowControls ? (
@@ -445,7 +450,8 @@ export function DraggableDialog({
       role="dialog"
       aria-modal={modal ? "true" : "false"}
       aria-label={ariaLabel}
-      aria-hidden={mode === "minimized" ? true : undefined}
+      inert={suspended || mode === "minimized" ? true : undefined}
+      aria-hidden={suspended || mode === "minimized" ? true : undefined}
       onPointerDownCapture={bringToFront}
       onFocusCapture={bringToFront}
     >
@@ -479,8 +485,8 @@ export function DraggableDialog({
       <>
         {createPortal(dialog, portalTarget)}
         {mode !== "fullscreen" && unsavedPrompt ? createPortal(unsavedPrompt, portalTarget) : null}
-        {mode === "minimized" && createPortal(
-          <button type="button" className="dd-minimized-bar" title={`استعادة ${minimizedLabel || ariaLabel || ""}`.trim()} onClick={restoreFromMinimized}>
+        {!suspended && mode === "minimized" && createPortal(
+          <button type="button" className="dd-minimized-bar" style={{bottom:12 + minimizedOffset*42}} title={`استعادة ${minimizedLabel || ariaLabel || ""}`.trim()} onClick={restoreFromMinimized}>
             <Maximize2 size={14} />
             <span>{minimizedLabel || ariaLabel}</span>
           </button>,

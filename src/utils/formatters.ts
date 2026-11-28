@@ -12,7 +12,7 @@ export function formatNumber(value: unknown) {
 export function formatMoney(value: unknown) {
   const number = Number(value ?? 0);
   return normalizeDigitsToEnglish(new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 1,
+    maximumFractionDigits: 2,
   }).format(Number.isFinite(number) ? number : 0));
 }
 

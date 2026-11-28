@@ -10,3 +10,7 @@ dist/
 
 .vercel/
 .env*
+
+# Local browser review outputs
+.playwright-cli/
+output/playwright/

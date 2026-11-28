@@ -1,3 +1,6 @@
+import { decimalSum, financeRange, readFinancialPeriod, invalidateFinancialReads, summarizeRows, availableYears } from "./financeRead.js";
+import { authorizeSession, permissionsForProfile } from "./authorization.js";
+import { maintenanceStatus, requireMaintenance, unlockMaintenance } from "./financeMaintenance.js";
 import { CREATOR_NAME_SQL, CREATOR_NAME_JOIN, resolveOrderCreators, resolveArchivedCreators } from "./creatorNames.js";
 import { checkSessionRevocation, revokeSession, sessionIdentity } from "./sessionRevocation.js";
 import { WORKER_DEPARTMENTS, WORKER_DEPARTMENT_LABELS } from "./workerProfile.js";
@@ -23,7 +26,7 @@ import { createMachineConfiguration, updateMachineConfiguration, findMachineByNa
 import { createTransaction, deleteTransaction, ensureCustomerAccount, listTransactions, updateTransaction } from "./customerAccounts.js";
 import { getBalances, getLedger, getCustomerPaymentReceipts, openNewPeriod, PAYMENT_METHOD_KEYS, recordPayment } from "./accountLedger.js";
 import { isAccountDate } from "./accountDates.js";
-import { effectivePermissions, isReservedRoleName, roleUpdateRejection, validatePermissions, type PermissionKey } from "./permissions.js";
+import { isReservedRoleName, roleUpdateRejection, validatePermissions, type PermissionKey } from "./permissions.js";
 import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
 import { ensureSeededUsers } from "./seed.js";
 import { ensureSchema } from "./ensureSchema.js";
@@ -82,6 +85,17 @@ app.use((req, _res, next) => {
   next();
 });
 
+app.use(authorizeSession);
+
+app.use(["/api/finance","/api/monthly-periods","/api/expenses","/api/incomes","/api/reports","/api/account-ledger","/api/account-balances","/api/customer-accounts"],(_req,res,next)=>{res.set("Cache-Control","no-store");next();});
+app.get("/api/finance/maintenance", requireAppPermission("dailyAccounts.view"), async (req,res) => {
+  res.set("Cache-Control", "no-store");
+  try { res.json({...await maintenanceStatus(req),permissions:req.authorizedSession?.permissions??[]}); } catch { res.status(503).json({message:"تعذر التحقق من قفل الصيانة"}); }
+});
+app.post("/api/finance/maintenance/unlock", requireAppPermission("dailyAccounts.view"), unlockMaintenance);
+app.use(["/api/finance", "/api/monthly-periods", "/api/expenses", "/api/incomes", "/api/reports"], requireAppPermission("dailyAccounts.view"), requireMaintenance);
+
+app.use(["/api/account-ledger", "/api/account-balances", "/api/customer-accounts"], requireAppPermission("customers.view"), requireMaintenance);
 app.get("/api/health", async (_req, res) => {
   let dbStatus: string;
   let productionSchema = "unavailable";
@@ -355,8 +369,9 @@ async function loadProfile(username: string) {
     try {
       const rows = await supabaseRest<AppUser[]>(`users_profile?username=eq.${encodeURIComponent(username)}&select=*`);
       if (rows[0]) return { ...rows[0], source: "supabase" as const };
+      return null;
     } catch (error) {
-      console.warn("Supabase users_profile lookup failed; trying local users table fallback.", error instanceof Error ? error.message : error);
+      throw new Error("Authorization authority unavailable");
     }
   }
   let shadowTokenVersion: number | undefined;
@@ -385,8 +400,9 @@ async function findProfileByEmail(identifier: string) {
         `users_profile?or=(email.eq.${encodeURIComponent(value)},username.eq.${encodeURIComponent(value)})&select=*&limit=1`,
       );
       if (rows[0]) return { ...rows[0], source: "supabase" as const };
+      return null;
     } catch (error) {
-      console.warn("Supabase profile email lookup failed; trying local fallback.", error instanceof Error ? error.message : error);
+      throw new Error("Authorization authority unavailable");
     }
   }
   let shadowTokenVersion: number | undefined;
@@ -412,8 +428,9 @@ async function loadProfileById(id: string) {
     try {
       const rows = await supabaseRest<AppUser[]>(`users_profile?id=eq.${encodeURIComponent(id)}&select=*&limit=1`);
       if (rows[0]) return { ...rows[0], source: "supabase" as const };
+      return null;
     } catch (error) {
-      console.warn("Supabase users_profile id lookup failed; trying local users table fallback.", error instanceof Error ? error.message : error);
+      throw new Error("Authorization authority unavailable");
     }
   }
   try {
@@ -442,7 +459,7 @@ async function countActiveMasters(excludeId?: string): Promise<number> {
       const rows = await supabaseRest<AppUser[]>("users_profile?is_active=eq.true&role=eq.Master&select=id");
       return rows.filter((row) => (excludeId ? row.id !== excludeId : true)).length;
     } catch (error) {
-      console.warn("Supabase users_profile Master count failed; trying local users table fallback.", error instanceof Error ? error.message : error);
+      throw new Error("Authorization authority unavailable");
     }
   }
   try {
@@ -465,15 +482,14 @@ function guardedError(message: string, status = 409) {
 
 type RoleRow = { id: string; name: string; status?: string | null; permissions?: string[] | null; is_system_role?: boolean | null };
 
-/** Reads a role from Supabase with the same local-table fallback as GET /api/roles. */
+/** Reads from the role editor authority, without outage-driven fallback. */
 async function loadRoleById(id: string): Promise<RoleRow | null> {
   if (config.supabaseUrl && config.supabaseServiceKey) {
     try {
       const rows = await supabaseRest<RoleRow[]>(`roles?id=eq.${encodeURIComponent(id)}&select=id,name,status,permissions,is_system_role&limit=1`);
       if (rows[0]) return rows[0];
-    } catch (error) {
-      console.warn("Supabase role read failed; trying local roles table fallback.", error instanceof Error ? error.message : error);
-    }
+      return null;
+    } catch { throw new Error("Authorization authority unavailable"); }
   }
   try {
     const { rows } = await query<RoleRow>(`select id, name, status, permissions, is_system_role from roles where id = $1 limit 1`, [id]);
@@ -559,29 +575,7 @@ async function persistProfilePassword(profile: AppUser, password: string, mustCh
 
 async function makeSession(user: AppUser, stayLoggedIn = true) {
   const maxAge = stayLoggedIn ? 14 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000;
-  let permissions: string[] = effectivePermissions(user);
-  try {
-    const { rows } = await query<{ permissions: string[] }>("select permissions from roles where name=$1 and status='active' limit 1", [user.role]);
-    if (Array.isArray(rows[0]?.permissions)) {
-      const configured = new Set(rows[0].permissions);
-      for (const value of user.permission_overrides?.allow ?? []) configured.add(value);
-      for (const value of user.permission_overrides?.deny ?? []) configured.delete(value);
-      permissions = Array.from(configured);
-    }
-  } catch (error) { console.warn("Role permissions lookup failed", error); }
-  // Machine permissions are managed in the existing role editor (Supabase first).
-  // Resolve these new keys from that same store without changing other permission behavior.
-  if (config.supabaseUrl && config.supabaseServiceKey) {
-    try {
-      const rows = await supabaseRest<RoleRow[]>(`roles?name=eq.${encodeURIComponent(user.role)}&status=eq.active&select=id,name,status,permissions&limit=1`);
-      const machinePermissions = new Set(rows[0]?.permissions ?? []);
-      for (const value of user.permission_overrides?.allow ?? []) machinePermissions.add(value);
-      for (const value of user.permission_overrides?.deny ?? []) machinePermissions.delete(value);
-      permissions = permissions.filter(key => key !== "machines.create" && key !== "machines.edit");
-      for (const key of ["machines.create", "machines.edit"]) if (machinePermissions.has(key)) permissions.push(key);
-      if ((machinePermissions.has("machines.create") || machinePermissions.has("machines.edit")) && machinePermissions.has("settings.view") && !permissions.includes("settings.view")) permissions.push("settings.view");
-    } catch (error) { console.warn("Machine role permissions lookup failed; using local role permissions", error instanceof Error ? error.message : "unavailable"); }
-  }
+  const permissions = await permissionsForProfile(user);
   return {
     session: {
       sessionId: String(crypto.randomUUID()),
@@ -601,6 +595,7 @@ async function makeSession(user: AppUser, stayLoggedIn = true) {
 
 function loadAppSessionCookie(req: express.Request): AppSession | null {
   if (req.sessionRevoked) return null;
+  if (req.authorizedSession) return req.authorizedSession;
   const raw = req.cookies?.zunion_app_session;
   if (typeof raw !== "string") return null;
   const session = verifyAppSession(raw);
@@ -629,7 +624,6 @@ function requireFinanceSession(req: express.Request, res: express.Response, next
 
 function appSessionHasPermission(session: AppSession | null, permission: PermissionKey) {
   if (!session) return false;
-  if (session.role === "Master") return true;
   return Array.isArray(session.permissions) && session.permissions.includes(permission);
 }
 
@@ -657,7 +651,12 @@ async function tryNotify(action: () => Promise<unknown>) {
 app.get("/api/notifications", requireAuth, async (req, res) => {
   const username = loadAppSessionCookie(req)?.username;
   if (!username) return res.status(401).json({ message: "Unauthorized" });
-  res.json(await notificationsFor(username));
+  const result=await notificationsFor(username);
+  if(result.notifications.some(n=>n.kind==="finance")){
+    const state=await maintenanceStatus(req).catch(()=>({unlocked:false}));
+    if(!state.unlocked){result.notifications=result.notifications.filter(n=>n.kind!=="finance");result.unreadCount=result.notifications.filter(n=>!n.read_at).length;}
+  }
+  res.json(result);
 });
 
 app.patch("/api/notifications/read-all", requireAuth, async (req, res) => {
@@ -1019,7 +1018,7 @@ app.get("/api/users", requireAppPermission("users.view"), async (_req, res) => {
     const users = await supabaseRest("users_profile?select=id,username,full_name,email,role,is_active,must_change_password,permission_overrides,created_at,last_login_at&order=created_at.desc");
     return res.json({ users });
   } catch (error) {
-    console.warn("Supabase users_profile read failed; using local users table.", error instanceof Error ? error.message : error);
+    if(config.supabaseUrl && config.supabaseServiceKey)return res.status(503).json({message:"تعذر تحميل المستخدمين من مصدر الصلاحيات"});
     try {
       const { rows } = await query(
         `select id, username, full_name, email, role::text as role, is_active, must_change_password, permission_overrides, created_at, last_login_at
@@ -1108,9 +1107,7 @@ app.post("/api/users", requireAppPermission("users.create", "ليس لديك ص�
         created = rows[0] ?? null;
       } catch (error) {
         if (isUniqueViolation(error)) return res.status(409).json({ message: "اسم المستخدم موجود بالفعل" });
-        if (!isSupabaseUnreachable(error)) throw error;
-        supabaseUnreachable = true;
-        console.warn("create user: Supabase unreachable; using local users table.", error instanceof Error ? error.message : error);
+        throw error;
       }
     }
 
@@ -1189,11 +1186,10 @@ async function updateUserRecord(profile: { id?: string; username?: string | null
     try {
       const filter = profile.source === "supabase" && profile.id ? `id=eq.${encodeURIComponent(profile.id)}` : `username=eq.${encodeURIComponent(username)}`;
       const rows = await supabaseRest<unknown[]>(`users_profile?${filter}`, { method: "PATCH", body: JSON.stringify(body) });
-      if (Array.isArray(rows) && rows.length) touched = true;
+      if (!Array.isArray(rows) || !rows.length) throw guardedError("لم يؤكد مصدر الصلاحيات التغيير",409);
+      touched = true;
     } catch (error) {
-      if (!isSupabaseUnreachable(error)) throw error;
-      supabaseError = error;
-      console.warn("update user: Supabase unreachable; using local users table.", error instanceof Error ? error.message : error);
+      throw error;
     }
   }
   const sets: string[] = [];
@@ -1229,11 +1225,10 @@ async function deleteUserRecord(profile: { id?: string; username?: string | null
     try {
       const filter = profile.source === "supabase" && profile.id ? `id=eq.${encodeURIComponent(profile.id)}` : `username=eq.${encodeURIComponent(username)}`;
       const rows = await supabaseRest<unknown[]>(`users_profile?${filter}`, { method: "DELETE" });
-      if (Array.isArray(rows) && rows.length) touched = true;
+      if (!Array.isArray(rows) || !rows.length) throw guardedError("لم يؤكد مصدر الصلاحيات التغيير",409);
+      touched = true;
     } catch (error) {
-      if (!isSupabaseUnreachable(error)) throw error;
-      supabaseError = error;
-      console.warn("delete user: Supabase unreachable; using local users table.", error instanceof Error ? error.message : error);
+      throw error;
     }
   }
   try {
@@ -1387,19 +1382,11 @@ app.delete("/api/users/:id", requireAppPermission("users.delete"), async (req, r
   }
 });
 
-app.get("/api/roles", requireAppPermission("roles.view"), async (_req, res) => {
-  try {
-    const roles = await supabaseRest("roles?select=*&order=created_at.desc");
-    return res.json({ roles });
-  } catch (error) {
-    console.warn("Supabase roles read failed; using local roles table.", error instanceof Error ? error.message : error);
-    try {
-      const { rows } = await query("select id, name, description, status, permissions, is_system_role, created_at from roles order by created_at desc");
-      return res.json({ roles: rows });
-    } catch (localError) {
-      return res.status(500).json({ message: "تعذر تحميل الأدوار", details: localError instanceof Error ? localError.message : String(localError) });
-    }
-  }
+app.get("/api/roles", requireAppPermission("roles.view"), async (_req,res) => {
+ try {
+  const roles = config.supabaseUrl && config.supabaseServiceKey ? await supabaseRest("roles?select=*&order=created_at.desc") : (await query("select * from roles order by created_at desc")).rows;
+  res.json({roles});
+ } catch { res.status(503).json({message:"تعذر تحميل الأدوار من مصدر الصلاحيات"}); }
 });
 
 app.post("/api/roles", requireAppPermission("roles.create"), async (req, res) => {
@@ -2694,7 +2681,7 @@ const accountPaymentSchema = z.object({
   period_id: z.string().uuid().optional(),
 });
 
-app.post("/api/account-ledger/:customerId/payments", requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.post("/api/account-ledger/:customerId/payments", requireAppPermission("customers.edit"), requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
   const customerId = ledgerCustomerId.safeParse(param(req.params.customerId));
   if (!customerId.success) return res.status(400).json({ message: "معرّف العميل غير صالح" });
   const parsed = accountPaymentSchema.safeParse(req.body);
@@ -2714,6 +2701,7 @@ app.post("/api/account-ledger/:customerId/payments", requireAuth, requireRole("M
       expectedPeriodId: parsed.data.period_id ?? null,
       createdBy: req.user!.id,
     });
+    invalidateFinancialReads();
     await audit(req.user!, "CUSTOMER_ACCOUNT_PAID", "customer_account_transactions", row.id, undefined, {
       customer_id: customerId.data,
       amount: parsed.data.amount,
@@ -2927,7 +2915,7 @@ app.get("/api/expenses", requireAuth, requireRole("Master", "Helper"), async (_r
   res.json({ expenses: rows });
 });
 
-app.post("/api/expenses", requireAuth, requireRole("Master", "Helper"), async (req, res) => {
+app.post("/api/expenses", requireAppPermission("expenses.create"), requireAuth, requireRole("Master", "Helper"), async (req, res) => {
   const parsed = z.object({ monthly_period_id: z.string().uuid(), type: z.string().min(1), quantity: z.coerce.number().min(0), price: z.coerce.number().min(0) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid expense", issues: parsed.error.issues });
   const { rows } = await query<{ id: string }>("insert into expenses (monthly_period_id, type, quantity, price, created_by) values ($1,$2,$3,$4,$5) returning id", [parsed.data.monthly_period_id, parsed.data.type, parsed.data.quantity, parsed.data.price, req.user!.id]);
@@ -2941,7 +2929,7 @@ app.get("/api/incomes", requireAuth, requireRole("Master", "Helper"), async (_re
   res.json({ incomes: rows });
 });
 
-app.post("/api/incomes", requireAuth, requireRole("Master", "Helper"), async (req, res) => {
+app.post("/api/incomes", requireAppPermission("revenues.create"), requireAuth, requireRole("Master", "Helper"), async (req, res) => {
   const parsed = z.object({ monthly_period_id: z.string().uuid(), from_name: z.string().min(1), value: z.coerce.number().min(0), reason: z.string().optional().default("") }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid income", issues: parsed.error.issues });
   const { rows } = await query<{ id: string }>("insert into incomes (monthly_period_id, from_name, value, reason, created_by) values ($1,$2,$3,$4,$5) returning id", [parsed.data.monthly_period_id, parsed.data.from_name, parsed.data.value, parsed.data.reason, req.user!.id]);
@@ -3002,50 +2990,87 @@ app.get("/api/audit", requireAuth, requireRole("Master"), async (_req, res) => {
 });
 
 const financeTransactionBody = z.object({
-  transaction_type: z.string().min(1),
-  date: z.string().min(1),
-  description: z.string().optional().default(""),
-  amount: z.coerce.number().min(0),
-  expense_type: z.string().optional().default(""),
-  account_destination: z.string().optional().default(""),
+  transaction_type: z.enum(["income", "expense", "إيراد", "مصروف"]),
+  date: z.string().refine(isAccountDate),
+  description: z.string().max(1000).default(""),
+  amount: z.coerce.number().positive().max(1_000_000_000).refine(n => Math.abs(n*100-Math.round(n*100)) < 1e-6),
+  expense_type: z.string().max(100).default(""),
+  account_destination: z.string().trim().min(1).max(100),
+  client_key: z.string().uuid(),
+});
+function normalizeTransactionType(value: string) { return value === "إيراد" || value === "income" ? "income" : "expense"; }
+
+app.get("/api/finance/customer-ledger/:customerId", requireAppPermission("customers.view"), requireFinanceSession, async (req,res) => {
+ const id=ledgerCustomerId.safeParse(param(req.params.customerId));
+ if(!id.success)return res.status(400).json({message:"معرّف العميل غير صالح"});
+ try {
+  const {from,to}=financeRange(req.query.from,req.query.to);
+  const offset=Number(req.query.offset??0);if(!Number.isInteger(offset)||offset<0)return res.status(400).json({message:"حدود الصفحة غير صحيحة"});
+  const last=new Date(Date.parse(to)-86400000).toISOString().slice(0,10);
+  const {rows:customers}=await query("select id,name,code,phone,source_party as party from customers where id=$1",[id.data]);
+  if(!customers.length)return res.status(404).json({message:"العميل غير موجود"});
+  const statement=await listTransactions(id.data,{from,to:last,limit:100,offset,excludeDrafts:true});
+  const {rows:periods}=await query("select * from customer_account_periods where customer_id=$1 order by seq",[id.data]);
+  const active=periods.find(p=>p.status==='active');
+  const rows=statement.transactions.map(row=>({...row,kind:row.entry_type,balance:Number(decimalSum([statement.openingBalance,(row as any).running_movement]))}));
+  res.json({customer:customers[0],periods,period:{id:active?.id??"",seq:active?.seq??0,status:active?.status??"closed",openingBalance:statement.openingBalance,closingBalance:statement.balance,opened_at:from,closed_at:null,carriedIn:statement.openingBalance,snapshotClosing:null,driftAfterClose:0,minOpenDate:null,legacyClose:false},closing:null,
+   summary:{totalWork:statement.totalDebit,totalPayments:statement.totalCredit,currentBalance:statement.balance,operationCount:statement.total},rows,total:statement.total,hasMore:statement.hasMore});
+ }catch(error){return sendLedgerError(res,error,"تعذر تحميل حساب العميل لهذه الفترة");}
 });
 
-function normalizeTransactionType(value: string) {
-  const normalized = value.trim().toLowerCase();
-  if (normalized === "income" || value.includes("إيراد")) return "income";
-  if (normalized === "expense" || value.includes("مصروف")) return "expense";
-  return value;
-}
+app.get("/api/finance/report", requireAppPermission("reports.view"), async (req,res) => {
+ const year=Number(req.query.year);
+ if(!Number.isInteger(year)||year<2000||year>2100)return res.status(400).json({message:"السنة غير صحيحة"});
+ try {
+  const rows=await readFinancialPeriod(supabaseRest,`${year}-01-01`,`${year+1}-01-01`);
+  res.json({monthlyRows:Array.from({length:12},(_,i)=>{const month=`${year}-${String(i+1).padStart(2,"0")}`;const summary=summarizeRows(rows.filter(row=>String(row.date).startsWith(month)));return {month,income:summary.incomeTotal,expense:summary.expenseTotal,net:summary.netTotal};})});
+ }catch{res.status(503).json({message:"تعذر تحميل التقرير المالي"});}
+});
+
+app.get("/api/finance/years", requireFinanceSession, async (_req,res) => {
+ try { res.json({years:await availableYears(supabaseRest)}); }
+ catch {res.status(503).json({message:"تعذر تحميل السنوات المحاسبية"});}
+});
+app.get("/api/finance/transactions", requireFinanceSession, async (req,res) => {
+ try {
+  const {from,to}=financeRange(req.query.from,req.query.to);
+  const offset=Number(req.query.offset ?? 0),limit=Number(req.query.limit ?? 100);
+  if(!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>500) return res.status(400).json({message:"حدود الصفحة غير صحيحة"});
+  const rows=await readFinancialPeriod(supabaseRest,from,to);
+  res.json(summarizeRows(rows,String(req.query.account??""),offset,limit));
+ }catch(error){res.status((error as {status?:number}).status===400?400:503).json({message:"تعذر تحميل المعاملات المالية للفترة المطلوبة"});}
+});
 
 app.post("/api/finance/transactions", requireFinanceSession, async (req, res) => {
   const parsed = financeTransactionBody.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ error: "بيانات المعاملة غير صحيحة." });
-  }
-
-  const transaction = parsed.data;
+  if (!parsed.success) return res.status(400).json({ error: "بيانات المعاملة غير صحيحة." });
+  const session = loadAppSessionCookie(req)!;
+  const { client_key, ...fields } = parsed.data;
+  const transaction = { ...fields, ...(session.userId?{added_by:session.userId}:{}), amount: fields.amount.toFixed(2), transaction_type: normalizeTransactionType(fields.transaction_type) };
+  const action = transaction.transaction_type === "income" ? "revenues.create" : "expenses.create";
+  if (!appSessionHasPermission(session, action)) return res.status(403).json({error:"ليس لديك صلاحية إضافة هذه المعاملة"});
+  // A stable account-scoped UUID gives retries and concurrent requests ONE primary
+  // key in the original transactions table; no mirrored cash records or 2-DB commit.
+  const hex = crypto.createHash("sha256").update(`zunion-finance-v1:${session.userId ?? session.email}:${client_key}`).digest("hex");
+  const id = `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;
+  const path = `transactions?id=eq.${id}&select=*`;
   try {
-    const rows = await supabaseRest<unknown[]>("transactions", {
-      method: "POST",
-      body: JSON.stringify([
-        {
-          transaction_type: normalizeTransactionType(transaction.transaction_type),
-          date: transaction.date,
-          description: transaction.description,
-          amount: transaction.amount,
-          expense_type: transaction.expense_type,
-          account_destination: transaction.account_destination,
-        },
-      ]),
-    });
-    const transactionId = String((rows[0] as { id?: unknown } | undefined)?.id ?? "");
-    if (transactionId) await tryNotify(() => financeChanged(`transaction:${transactionId}`, "معاملة مالية جديدة", "تم تسجيل معاملة مالية جديدة", transactionId));
-    return res.status(201).json({ transaction: rows[0] ?? null });
-  } catch (error) {
-    console.error("Finance transaction insert failed", error);
-    return res.status(500).json({
-      error: "تعذر حفظ المعاملة في Supabase. تأكد من تشغيل schema.sql أو إعدادات جدول transactions.",
-    });
+    let rows = await supabaseRest<Array<Record<string, unknown>>>(path);
+    if (!rows.length) {
+      try { rows = await supabaseRest<Array<Record<string, unknown>>>("transactions", {method:"POST", body:JSON.stringify([{id,...transaction}])}); }
+      catch { rows = await supabaseRest<Array<Record<string, unknown>>>(path); if (!rows.length) throw new Error("persistence failed"); }
+    }
+    const row = rows[0];
+    if (!row?.id) throw new Error("Missing persistence confirmation");
+    if (Object.entries(transaction).some(([key,value]) => key === "amount" ? Number(row[key]) !== Number(value) : String(row[key] ?? "") !== String(value))) {
+      return res.status(409).json({error:"مفتاح الحفظ مستخدم لمعاملة مختلفة. راجع المعاملة قبل إعادة المحاولة"});
+    }
+    invalidateFinancialReads();
+    // Notifications cannot turn a committed transaction into a reported failure.
+    await tryNotify(() => financeChanged(`transaction:${id}`, "معاملة مالية جديدة", "تم تسجيل معاملة مالية جديدة", id)).catch(()=>undefined);
+    return res.status(201).json({ transaction: row });
+  } catch {
+    return res.status(503).json({error:"تعذر تأكيد حفظ المعاملة. احتفظ بالبيانات وأعد المحاولة بنفس الطلب"});
   }
 });
 

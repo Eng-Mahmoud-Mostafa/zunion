@@ -1,7 +1,8 @@
+import {roleDefaultPermissions} from "../backend/dist/permissions.js";
 import { canReceive, permissionSet, assignedTo } from "../backend/dist/notifications.js";
 
 const profile = (username, full_name, role, permission_overrides = {}) => ({ id: username, username, full_name, role, is_active: true, permission_overrides });
-const roles = { CustomFinance: ["dailyAccounts.view"], CustomDenied: ["dailyAccounts.view"], CustomFinish: ["finishing.view"] };
+const roles = { ...roleDefaultPermissions, CustomFinance: ["dailyAccounts.view"], CustomDenied: ["dailyAccounts.view"], CustomFinish: ["finishing.view"] };
 const master = profile("mahmoud", "Mahmoud", "Master");
 const operator = profile("omar", "Omar", "Operator");
 const worker = profile("worker1", "Worker One", "Worker");

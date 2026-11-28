@@ -26,9 +26,8 @@ const out = `-- ================================================================
 --  * The backend queries most tables over a direct PostgreSQL connection
 --    (DATABASE_URL) and reaches users_profile / roles / password_reset_codes /
 --    transactions through the service-role REST API.
---  * RLS is enabled on every table. Only orders + transactions are readable by
---    the 'anon' role (the browser dashboard reads them with the publishable key,
---    see src/services/statsService.ts). Everything else is owner/service-role only.
+--  * Business tables are owner/service-role only. All browser financial reads
+--    go through authenticated, permission-checked backend endpoints.
 -- ============================================================================
 
 set search_path = public;

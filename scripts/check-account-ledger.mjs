@@ -74,6 +74,8 @@ try {
   const options = { clientKey: "transfer-test-001", expectedPeriodId: periodId, effectiveDate: date };
   const transfer = await openNewPeriod(customer.id, { id: actor.id, name: "Tester" }, options);
   assert.equal(transfer.preTransferBalance, -990);
+  const priorDay=new Date(Date.parse(date)-86400000).toISOString().slice(0,10);
+  await assert.rejects(()=>recordPayment(customer.id,{...input,date:priorDay,clientKey:"backdated-after-close",expectedPeriodId:null}),{code:"ZUNION_PERIOD_CLOSED"});
   assert.equal((await openNewPeriod(customer.id, { id: actor.id, name: "Tester" }, options)).repeated, true);
   const old = await getLedger(customer.id, { periodId });
   assert.equal(old.period.closingBalance, 0);
@@ -126,7 +128,12 @@ try {
   const realStorage = globalThis.localStorage;
   globalThis.localStorage = { getItem: () => null };
   globalThis.__reportStored = [{ id: "expense-1", transaction_type: "expense", date, created_at: date, amount: 5 }];
-  globalThis.fetch = async () => new Response(JSON.stringify({ transactions: receipts }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const cash=[...receipts,...globalThis.__reportStored];
+  const income=cash.filter(r=>r.transaction_type==="income").reduce((sum,r)=>sum+Number(r.amount),0);
+  const expense=cash.filter(r=>r.transaction_type==="expense").reduce((sum,r)=>sum+Number(r.amount),0);
+  globalThis.fetch = async url => new Response(JSON.stringify(String(url).includes("/report?")
+    ? {monthlyRows:[{month:date.slice(0,7),income,expense,net:income-expense}]}
+    : {transactions:cash,incomeTotal:income,expenseTotal:expense,netTotal:income-expense,total:cash.length,sources:[]}), { status: 200, headers: { "Content-Type": "application/json" } });
   try {
     const stats = await import(`data:text/javascript;base64,${Buffer.from(reportBundle.outputFiles[0].text).toString("base64")}`);
     const [year, month] = date.split("-").map(Number);

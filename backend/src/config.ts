@@ -26,6 +26,10 @@ export const config = {
   },
 };
 
+if (config.nodeEnv === "production" && (!process.env.COOKIE_SECRET || config.cookieSecret === "dev-change-me")) {
+  throw new Error("A protected COOKIE_SECRET is required for production authentication");
+}
+
 if (!databaseConfigured) {
   console.warn("[config] DATABASE_URL (or POSTGRES_URL) is not set. The server will boot, but database-backed routes (auth sessions, orders, users, ...) will return errors until it is configured. Used by backend/src/db.ts (pg Pool).");
 }

@@ -861,9 +861,8 @@ end $$;
 -- Supabase service_role via REST), both of which bypass RLS, so RLS does not
 -- affect server queries.
 --
--- The browser reads orders + transactions directly with the publishable/anon key
--- for the dashboard (src/services/statsService.ts), so those two get an anon
--- SELECT policy. Every other table stays closed to the anon/authenticated roles.
+-- All business data is server-only. The app session is not a Supabase Auth JWT;
+-- database authenticated/anon roles must never substitute for app permissions.
 -- ============================================================================
 alter table users enable row level security;
 alter table roles enable row level security;
@@ -896,15 +895,15 @@ do $$ begin
   then
     -- User directory, credentials and audit trail: service-role only.
     revoke all on users, users_profile, roles, password_reset_codes, otp_codes, sessions, audit_logs, order_files, machine_assignments, workers, machines, notifications from anon, authenticated;
-    -- App data: closed to anon/authenticated except the two dashboard reads below.
+    -- App data is closed to browser database roles.
     revoke all on customers, products, orders, order_items, monthly_periods, expenses, incomes, transactions, operation_logs, company_settings from anon, authenticated;
     grant usage on schema public to anon;
-    grant select on orders to anon;
-    grant select on transactions to anon;
+
+
 
     execute 'drop policy if exists "anon read orders" on orders';
-    execute 'create policy "anon read orders" on orders for select to anon using (true)';
+
     execute 'drop policy if exists "anon read transactions" on transactions';
-    execute 'create policy "anon read transactions" on transactions for select to anon using (true)';
+
   end if;
 end $$;

@@ -1,3 +1,4 @@
+import FinancialWorkspaces from "./components/FinancialWorkspaces";
 import { creatorName as orderCreatedBy } from "./lib/creatorName";
 import { logoutKey, clearAuthCaches } from "./lib/authLifecycle";
 import { publishProductionChange, subscribeProductionChanges } from "./lib/productionSync";
@@ -8496,16 +8497,20 @@ function FinancePage({ session }: { session: Session }) {
   );
 }
 
-function FinancePageModern({ session }: { session: Session }) {
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+function FinancePageModern({ session, period, onOrderClick }: { session: Session; period: string; onOrderClick?:(id:string)=>void }) {
+  const month = period;
   const [account, setAccount] = useState("");
   const [transactionType, setTransactionType] = useState<"مصروف" | "إيراد">("مصروف");
-  const [formDate, setFormDate] = useState(new Date().toISOString().slice(0, 10));
+  const [formDate, setFormDate] = useState(`${period}-01`);
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState(0);
   const [expenseType, setExpenseType] = useState("");
-  const [selectedAccount, setSelectedAccount] = useState("سامح");
-  const [data, setData] = useState<{ incomeTotal: number; expenseTotal: number; netTotal: number; transactions: DbTransaction[] } | null>(null);
+  const [selectedAccount, setSelectedAccount] = useState("");
+  const [saving,setSaving] = useState(false);
+  const savingRef=useRef(false);
+  const requestRef=useRef<{payload:string;key:string}|null>(null);
+  const [offset,setOffset]=useState(0);
+  const [data, setData] = useState<{ incomeTotal: number; expenseTotal: number; netTotal: number; transactions: DbTransaction[]; total:number; sources:Array<{name:string;net:string}> } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -8517,19 +8522,27 @@ function FinancePageModern({ session }: { session: Session }) {
     let active = true;
     setLoading(true);
     setError("");
-    getMonthlyFinancialStats(selectedMonth, year, account)
+    getMonthlyFinancialStats(selectedMonth, year, account, offset)
       .then((stats) => { if (active) setData(stats); })
       .catch((err) => { if (active) setError(err instanceof Error ? err.message : "تعذر تحميل البيانات."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [account, selectedMonth, year, reloadKey]);
+  }, [account, selectedMonth, year, reloadKey, offset]);
+
+  useEffect(()=>{
+    const refresh=()=>setReloadKey(k=>k+1);
+    window.addEventListener("finance-changed",refresh);
+    return ()=>window.removeEventListener("finance-changed",refresh);
+  },[]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if(savingRef.current)return;
+    savingRef.current=true;setSaving(true);
     setNotice("");
     setError("");
     try {
-      await createTransaction({
+      const input = {
         transaction_type: transactionType,
         date: formDate,
         description,
@@ -8537,7 +8550,11 @@ function FinancePageModern({ session }: { session: Session }) {
         expense_type: expenseType || transactionType,
         account_destination: selectedAccount,
         added_by: session.username || session.fullName || session.email,
-      });
+      };
+      const serialized=JSON.stringify(input);
+      if(!requestRef.current || requestRef.current.payload!==serialized)requestRef.current={payload:serialized,key:crypto.randomUUID()};
+      await createTransaction({...input,client_key:requestRef.current.key});
+      requestRef.current=null;
       addAudit(session, transactionType === "مصروف" ? "EXPENSE_ADDED" : "INCOME_ADDED", "transactions", undefined, undefined, { transactionType, amount, selectedAccount });
       setDescription("");
       setAmount(0);
@@ -8546,7 +8563,7 @@ function FinancePageModern({ session }: { session: Session }) {
       setReloadKey((key) => key + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر حفظ المعاملة.");
-    }
+    } finally {savingRef.current=false;setSaving(false);}
   }
 
   function printTransaction(record: DbTransaction) {
@@ -8565,7 +8582,7 @@ function FinancePageModern({ session }: { session: Session }) {
 
   function printAllTransactions() {
     if (!data) return;
-    printDocument("طباعة المعاملات المالية", [
+    printDocument("طباعة صفحة المعاملات المالية", [
       printableRecord([
         ["الشهر", month],
         ["الحساب / الوجهة", account || "كل الحسابات"],
@@ -8580,48 +8597,33 @@ function FinancePageModern({ session }: { session: Session }) {
     ].join(""), session, "landscape");
   }
 
-  if (loading) return <LoadingPanel />;
+  if (loading && !data) return <LoadingPanel />;
   if (!data) return <ErrorPanel message={error || "تعذر تحميل البيانات."} />;
 
   return (
     <div className="stack finance-screen finance-modern">
+      {loading && <p role="status">جارٍ تحديث البيانات...</p>}
       <section className="finance-hero">
         <div className="finance-title">
           <h2>مصروفات وإيرادات</h2>
-          <span>فتح شهر</span>
-        </div>
-        <div className="finance-month">
-          <select value={String(selectedMonth)} onChange={(event) => {
-            const nextMonth = String(event.target.value).padStart(2, "0");
-            setMonth(`${year}-${nextMonth}`);
-            addAudit(session, "MONTH_OPENED", "monthly_periods", `${year}-${nextMonth}`);
-          }}>
-            {["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"].map((name, index) => <option key={index + 1} value={index + 1}>{name}</option>)}
-          </select>
-          <select value={String(year)} onChange={(event) => {
-            const nextYear = event.target.value;
-            setMonth(`${nextYear}-${String(selectedMonth).padStart(2, "0")}`);
-            addAudit(session, "MONTH_OPENED", "monthly_periods", `${nextYear}-${selectedMonth}`);
-          }}>
-            {[2025, 2026, 2027].map((value) => <option key={value} value={value}>{value}</option>)}
-          </select>
+
         </div>
         <div className="finance-stat-row">
-          <StatCard title="الإيرادات" value={formatMoney(data.incomeTotal)} />
-          <StatCard title="الصافي" value={formatMoney(data.netTotal)} />
-          <StatCard title="المصروفات" value={formatMoney(data.expenseTotal)} tone="danger" />
+          <StatCard title="إجمالي الإيرادات" value={formatMoney(data.incomeTotal)} />
+          <StatCard title="صافي الدخل" value={formatMoney(data.netTotal)} />
+          <StatCard title="إجمالي المصروفات" value={formatMoney(data.expenseTotal)} tone="danger" />
         </div>
       </section>
 
-      <section className="panel finance-form-card">
+      {(hasPermission(session,"expenses.create") || hasPermission(session,"revenues.create")) && <section className="panel finance-form-card">
         <div className="panel-head">
           <h2>إضافة معاملة جديدة</h2>
           <div className="finance-type-actions">
-            <button type="button" className={transactionType === "مصروف" ? "primary-btn compact" : "ghost-btn compact"} onClick={() => setTransactionType("مصروف")}>إضافة مصروف</button>
-            <button type="button" className={transactionType === "إيراد" ? "success-btn compact" : "ghost-btn compact"} onClick={() => setTransactionType("إيراد")}>إضافة إيراد</button>
+            <button disabled={!hasPermission(session,"expenses.create") || saving} type="button" className={transactionType === "مصروف" ? "primary-btn compact" : "ghost-btn compact"} onClick={() => setTransactionType("مصروف")}>إضافة مصروف</button>
+            <button disabled={!hasPermission(session,"revenues.create") || saving} type="button" className={transactionType === "إيراد" ? "success-btn compact" : "ghost-btn compact"} onClick={() => setTransactionType("إيراد")}>إضافة إيراد</button>
           </div>
         </div>
-        <form onSubmit={submit} className="finance-form">
+        <form onSubmit={submit} className="finance-form"><fieldset disabled={saving} className="finance-fields">
           <label>نوع المصروف
             <select value={expenseType} onChange={(event) => setExpenseType(event.target.value)}>
               <option value="">اختر نوع المصروف</option>
@@ -8634,35 +8636,37 @@ function FinancePageModern({ session }: { session: Session }) {
             </select>
           </label>
           <label>المبلغ *
-            <input type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(Number(event.target.value))} placeholder="0.00" required />
+            <input type="number" min="0.01" max="1000000000" step="0.01" value={amount} onChange={(event) => setAmount(Number(event.target.value))} placeholder="0.00" required />
           </label>
           <label>البيان / الوصف
             <input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="اكتب البيان أو الوصف" />
           </label>
           <label>التاريخ *
-            <input className={`date-input ${formDate ? "has-value" : "empty"}`} type="date" value={formDate} onChange={(event) => setFormDate(event.target.value)} required />
+            <input className={`date-input ${formDate ? "has-value" : "empty"}`} type="date" min={`${month}-01`} max={`${month}-${new Date(year,selectedMonth,0).getDate()}`} value={formDate} onChange={(event) => setFormDate(event.target.value)} required />
           </label>
           <div className="finance-account-select">
-            <span>الحساب / الوجهة *</span>
+            <span>الحساب / الوجهة *</span><input value={selectedAccount} onChange={e=>setSelectedAccount(e.target.value)} maxLength={100} required placeholder="اسم مصدر الدفع" disabled={saving} />
             <div className="account-buttons">
-              {["سامح", "احمد", "شيكات", "بنك"].map((name) => (
+              {data.sources.map(({name}) => (
                 <button key={name} type="button" className={selectedAccount === name ? "account-active" : ""} onClick={() => setSelectedAccount(name)}>{name}</button>
               ))}
             </div>
           </div>
           <div className="finance-save-row">
-            <button className="primary-btn" type="submit">حفظ المعاملة</button>
+            <button disabled={saving || !hasPermission(session,transactionType==="إيراد"?"revenues.create":"expenses.create")} className="primary-btn" type="submit">{saving?"جارٍ الحفظ...":"حفظ المعاملة"}</button>
             <button className="zl-btn-ghost" type="button" onClick={() => { setDescription(""); setAmount(0); setExpenseType(""); }}>إلغاء</button>
           </div>
-        </form>
+        </fieldset></form>
         {notice && <p className="success-note">{notice}</p>}
         {error && <p className="notice">{error}</p>}
       </section>
 
+      }
+      <section className="panel"><h3>صافي مصادر الدفع</h3><div className="finance-stat-row">{data.sources.map(source=><StatCard key={source.name} title={source.name} value={formatMoney(source.net)} />)}</div></section>
       <section className="finance-toolbar">
         <button className="primary-btn compact" type="button" onClick={() => setAccount("")}>بحث</button>
-        {canPrintFinance && <button className="ghost-btn compact" type="button" onClick={printAllTransactions}>طباعة الكل</button>}
-        {["سامح", "احمد", "شيكات", "بنك"].map((name) => <button key={name} className={account === name ? "account-filter active" : "account-filter"} onClick={() => setAccount(account === name ? "" : name)}>{name}</button>)}
+        {canPrintFinance && <button className="ghost-btn compact" type="button" onClick={printAllTransactions}>طباعة الصفحة</button>}
+        {data.sources.map(({name}) => <button key={name} className={account === name ? "account-filter active" : "account-filter"} onClick={() => {setAccount(account === name ? "" : name);setOffset(0);}}>{name}</button>)}
       </section>
 
       <section className="table-wrap accounts-table finance-table">
@@ -8670,14 +8674,15 @@ function FinancePageModern({ session }: { session: Session }) {
           <thead><tr>{["التاريخ", "نوع المصروف", "البيان", "المبلغ", "الحساب / الوجهة", "اسم العميل", "رقم التفصيل", "المضاف", "التاريخ", "الإجراءات"].map((head, index) => <th key={`${head}-${index}`}>{head}</th>)}</tr></thead>
           <tbody>
             {data.transactions.length === 0 && <EmptyRow colSpan={10} />}
-            {data.transactions.map((record) => <tr key={record.id}><td>{formatDateArabic(record.date)}</td><td>{record.expense_type || record.transaction_type || record.kind || "-"}</td><td>{record.description || "-"}</td><td className={String(record.transaction_type || record.kind).includes("مصروف") ? "danger-text" : ""}>{formatMoney(record.amount ?? record.value ?? record.total)}</td><td><span className="mini-pill">{record.account_destination || "-"}</span></td><td>{record.customer_name || "-"}</td><td>{record.detail_number || "-"}</td><td>{record.added_by || "-"}</td><td>{formatDateArabic(record.created_at)}</td><td>{canPrintFinance && <button className="ghost-btn compact" type="button" onClick={() => printTransaction(record)}>طباعة</button>}</td></tr>)}
+            {data.transactions.map((record) => <tr key={record.id}><td>{formatDateArabic(record.date)}</td><td>{record.expense_type || record.transaction_type || record.kind || "-"}</td><td>{record.description || "-"}</td><td className={String(record.transaction_type || record.kind).includes("مصروف") ? "danger-text" : ""}>{formatMoney(record.amount ?? record.value ?? record.total)}</td><td><span className="mini-pill">{record.account_destination || "-"}</span></td><td>{record.customer_name || "-"}</td><td>{record.order_id?<button type="button" className="cd-client-link" disabled={!onOrderClick} onClick={()=>onOrderClick?.(record.order_id!)}>{record.detail_number || "فتح الأوردر"}</button>:record.detail_number || "-"}</td><td>{record.added_by || "-"}</td><td>{formatDateArabic(record.created_at)}</td><td>{canPrintFinance && <button className="ghost-btn compact" type="button" onClick={() => printTransaction(record)}>طباعة</button>}</td></tr>)}
           </tbody>
         </table>
       </section>
 
+      <div className="finance-toolbar"><button disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-100))}>السابق</button><span>{data.total?offset+1:0} — {Math.min(offset+100,data.total)} / {data.total}</span><button disabled={offset+100>=data.total} onClick={()=>setOffset(offset+100)}>التالي</button></div>
       <section className="finance-bottom-totals">
         <StatCard title="إجمالي الإيرادات" value={formatMoney(data.incomeTotal)} />
-        <StatCard title="الصافي" value={formatMoney(data.netTotal)} />
+        <StatCard title="صافي الدخل" value={formatMoney(data.netTotal)} />
         <StatCard title="إجمالي المصروفات" value={formatMoney(data.expenseTotal)} tone="danger" />
       </section>
     </div>
@@ -9305,9 +9310,11 @@ type SidebarItemConfig = {
 
 function SidebarItemButton({ item, active, onSelect }: { item: SidebarItemConfig; active: boolean; onSelect: (view: View) => void }) {
   const Icon = item.icon;
+  const [locked,setLocked]=useState(false);
+  useEffect(()=>{if(item.id!=="finance")return;const abort=new AbortController();fetch("/api/finance/maintenance",{credentials:"include",signal:abort.signal}).then(r=>r.ok?r.json():null).then(data=>setLocked(data?.enabled===true)).catch(()=>{});return()=>abort.abort();},[item.id]);
   return (
     <button type="button" className={`sidebar-item${active ? " active" : ""}`} onClick={() => onSelect(item.id as View)}>
-      <span>{item.label}</span>
+      <span>{item.label}{locked&&<Lock size={13} aria-label="الصيانة مفعلة" />}</span>
       <Icon size={22} />
     </button>
   );
@@ -10209,7 +10216,7 @@ function ZunionApp() {
       case "customerAccounts":
         return <CustomerAccountsPage orders={orders} customers={customers} session={session} onOrderClick={onOrderNumberClick} />;
       case "finance":
-        return <FinancePageModern session={session} />;
+        return <FinancialWorkspaces renderTransactions={(period,permissions)=><FinancePageModern period={period} onOrderClick={onOrderNumberClick} session={{...session,permissions:permissions as PermissionKey[]}} />} renderCustomer={(period,permissions)=><CustomerLedgerPage workspacePeriod={period} permissions={permissions} customers={customers} parties={parties.filter(item=>item.active).map(item=>item.name)} session={session} onOrderClick={onOrderNumberClick} />} />;
       case "reports":
         return <ReportsPage session={session} />;
       case "import":

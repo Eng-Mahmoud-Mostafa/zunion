@@ -56,6 +56,7 @@ export type DbTransaction = {
   account_destination: string | null;
   customer_name?: string | null;
   detail_number?: string | number | null;
+  order_id?: string | null;
   added_by?: string | null;
   created_at: string | null;
 };
@@ -129,20 +130,6 @@ function warnSupabaseRead(scope: string, error: unknown) {
   console.warn(`[Zunion] Supabase read failed in ${scope}. Showing empty state.`, error);
 }
 
-function createLocalId() {
-  return globalThis.crypto?.randomUUID?.() || `local-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function loadLocalTransactions(): DbTransaction[] {
-  if (typeof localStorage === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem(localTransactionsKey) || "[]") as DbTransaction[];
-  } catch {
-    localStorage.removeItem(localTransactionsKey);
-    return [];
-  }
-}
-
 function loadLocalOrders(): DbOrder[] {
   if (typeof localStorage === "undefined") return [];
   try {
@@ -161,11 +148,6 @@ function loadLocalOrders(): DbOrder[] {
     localStorage.removeItem(localOrdersKey);
     return [];
   }
-}
-
-function saveLocalTransactions(rows: DbTransaction[]) {
-  if (typeof localStorage === "undefined") return;
-  localStorage.setItem(localTransactionsKey, JSON.stringify(rows));
 }
 
 function toNumber(value: unknown) {
@@ -230,33 +212,10 @@ async function queryOrders(limit?: number) {
   return (data || []) as DbOrder[];
 }
 
-async function queryStoredTransactions(limit?: number) {
-  const localRows = loadLocalTransactions();
-  if (!supabase) return limit ? localRows.slice(0, limit) : localRows;
-  if (localRows.length) return limit ? localRows.slice(0, limit) : localRows;
-  let query = supabase.from("transactions").select("*").order("created_at", { ascending: false });
-  if (limit) query = query.limit(limit);
-  const { data, error } = await query;
-  if (error) {
-    const rows = loadLocalTransactions();
-    return limit ? rows.slice(0, limit) : rows;
-  }
-  return (data || []) as DbTransaction[];
-}
-
 async function queryTransactions(limit?: number) {
-  if (import.meta.env.VITE_USE_SERVER_AUTH !== "true") return queryStoredTransactions(limit);
-  const [stored, response] = await Promise.all([
-    queryStoredTransactions(),
-    fetch("/api/finance/customer-payments", { credentials: "include" }),
-  ]);
-  // Offline/local mode and roles without financial access keep their existing view.
-  if (response.status === 401 || response.status === 403) return limit ? stored.slice(0, limit) : stored;
-  if (!response.ok) throw new Error("تعذر تحميل دفعات العملاء في التقرير المالي");
-  const { transactions = [] } = await response.json() as { transactions: DbTransaction[] };
-  const byId = new Map([...stored, ...transactions].map(row => [row.id, row]));
-  const rows = [...byId.values()].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
-  return limit ? rows.slice(0, limit) : rows;
+  const response = await fetch(`/api/finance/transactions${limit ? `?limit=${limit}` : ""}`, {credentials:"include",cache:"no-store"});
+  if (!response.ok) throw new Error("تعذر تحميل البيانات المالية أو لا توجد صلاحية");
+  return (await response.json()).transactions as DbTransaction[];
 }
 
 export async function getLatestOrders(limit = 5) {
@@ -290,14 +249,14 @@ export async function getLatestRevenues(limit = 5) {
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   try {
-    const [orders, transactions] = await Promise.all([queryOrders(5), queryTransactions()]);
-    const allOrders = await queryOrders();
-    const incomeTotal = transactions.filter(isIncome).reduce((sum, row) => sum + transactionAmount(row), 0);
-    const expenseTotal = transactions.filter(isExpense).reduce((sum, row) => sum + transactionAmount(row), 0);
+    const now = new Date();
+    const [orders, finance, allOrders] = await Promise.all([queryOrders(5), getMonthlyFinancialStats(now.getMonth()+1,now.getFullYear()), queryOrders()]);
+    const transactions=finance.transactions;
+    const {incomeTotal,expenseTotal,netTotal}=finance;
     return {
       incomeTotal,
       expenseTotal,
-      netTotal: incomeTotal - expenseTotal,
+      netTotal,
       newOrders: allOrders.filter((order) => ["new", "جديد", "أوردر جديد"].includes(orderStage(order))).length,
       inOperation: allOrders.filter((order) => orderStage(order) === "operation" || String(order.operation_status || "").trim() === "قيد التشغيل").length,
       inFinishing: allOrders.filter((order) => orderStage(order) === "finishing" || String(order.finishing_status || "").trim() === "قيد التشطيب").length,
@@ -312,22 +271,16 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   }
 }
 
-export async function getMonthlyFinancialStats(month: number, year: number, accountDestination = "") {
-  try {
-    const rows = (await queryTransactions()).filter((row) => inMonth(row, month, year));
-    const filtered = accountDestination ? rows.filter((row) => row.account_destination === accountDestination) : rows;
-    const incomeTotal = filtered.filter(isIncome).reduce((sum, row) => sum + transactionAmount(row), 0);
-    const expenseTotal = filtered.filter(isExpense).reduce((sum, row) => sum + transactionAmount(row), 0);
-    return {
-      incomeTotal,
-      expenseTotal,
-      netTotal: incomeTotal - expenseTotal,
-      transactions: filtered,
-    };
-  } catch (error) {
-    warnSupabaseRead("getMonthlyFinancialStats", error);
-    throw error;
+export async function getMonthlyFinancialStats(month: number, year: number, accountDestination = "", offset = 0) {
+  const from = `${year}-${String(month).padStart(2,"0")}-01`;
+  const to = `${month === 12 ? year+1 : year}-${String(month === 12 ? 1 : month+1).padStart(2,"0")}-01`;
+  const response = await fetch(`/api/finance/transactions?${new URLSearchParams({from,to,account:accountDestination,offset:String(offset),limit:"100"})}`,{credentials:"include",cache:"no-store"});
+  if (!response.ok) {
+    if (response.status === 423) window.dispatchEvent(new Event("finance-locked"));
+    const payload = await response.json().catch(()=>({}));
+    throw new Error(payload.message || "تعذر تحميل البيانات المالية");
   }
+  return await response.json() as {incomeTotal:number;expenseTotal:number;netTotal:number;transactions:DbTransaction[];total:number;sources:Array<{name:string;net:string}>};
 }
 
 export async function createTransaction(input: {
@@ -338,6 +291,7 @@ export async function createTransaction(input: {
   expense_type: string;
   account_destination: string;
   added_by?: string;
+  client_key: string;
 }) {
   const response = await fetch("/api/finance/transactions", {
     method: "POST",
@@ -347,21 +301,11 @@ export async function createTransaction(input: {
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    console.warn("[Zunion] Supabase transaction save failed. Saving locally instead.", payload);
-    const localTransaction: DbTransaction = {
-      id: createLocalId(),
-      transaction_type: input.transaction_type,
-      date: input.date,
-      description: input.description,
-      amount: input.amount,
-      expense_type: input.expense_type,
-      account_destination: input.account_destination,
-      added_by: input.added_by,
-      created_at: new Date().toISOString(),
-    };
-    saveLocalTransactions([localTransaction, ...loadLocalTransactions()]);
-    return localTransaction;
+    if (response.status === 423) window.dispatchEvent(new Event("finance-locked"));
+    throw new Error(payload.error || payload.message || "تعذر تأكيد حفظ المعاملة. احتفظ بالبيانات وأعد المحاولة");
   }
+  if (!payload.transaction?.id) throw new Error("لم يؤكد الخادم حفظ المعاملة");
+  window.dispatchEvent(new Event("finance-changed"));
 
   return payload.transaction as DbTransaction;
 }
@@ -383,27 +327,9 @@ export async function getOperationStats(): Promise<OperationStats> {
 }
 
 export async function getReportsData(month: number, year: number): Promise<ReportsData> {
-  try {
-    const rows = await queryTransactions();
-    const selected = rows.filter((row) => inMonth(row, month, year));
-    const incomeTotal = selected.filter(isIncome).reduce((sum, row) => sum + transactionAmount(row), 0);
-    const expenseTotal = selected.filter(isExpense).reduce((sum, row) => sum + transactionAmount(row), 0);
-    const grouped = rows.reduce<Record<string, { month: string; income: number; expense: number; net: number }>>((acc, row) => {
-      const key = monthKey(row);
-      acc[key] ||= { month: key, income: 0, expense: 0, net: 0 };
-      if (isIncome(row)) acc[key].income += transactionAmount(row);
-      if (isExpense(row)) acc[key].expense += transactionAmount(row);
-      acc[key].net = acc[key].income - acc[key].expense;
-      return acc;
-    }, {});
-    return {
-      incomeTotal,
-      expenseTotal,
-      netTotal: incomeTotal - expenseTotal,
-      monthlyRows: Object.values(grouped).sort((a, b) => a.month.localeCompare(b.month)),
-    };
-  } catch (error) {
-    warnSupabaseRead("getReportsData", error);
-    throw error;
-  }
+ const response=await fetch(`/api/finance/report?year=${year}`,{credentials:"include",cache:"no-store"});
+ if(!response.ok)throw new Error("تعذر تحميل التقرير المالي أو لا توجد صلاحية");
+ const {monthlyRows}=await response.json() as {monthlyRows:ReportsData["monthlyRows"]};
+ const selected=monthlyRows.find(row=>row.month===`${year}-${String(month).padStart(2,"0")}`);
+ return {incomeTotal:selected?.income??0,expenseTotal:selected?.expense??0,netTotal:selected?.net??0,monthlyRows};
 }

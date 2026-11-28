@@ -1,5 +1,6 @@
+import { authorizationDirectory } from "./authorization.js";
 import { query } from "./db.js";
-import { roleDefaultPermissions, type PermissionKey } from "./permissions.js";
+import { effectivePermissions, type PermissionKey } from "./permissions.js";
 
 type Profile = {
   id: string;
@@ -54,10 +55,7 @@ const list = (value: unknown): string[] => {
 };
 
 export function permissionSet(profile: Profile, rolePermissions: Record<string, string[]>): Set<string> {
-  const base = new Set<string>(rolePermissions[profile.role] ?? roleDefaultPermissions[profile.role] ?? []);
-  for (const value of profile.permission_overrides?.allow ?? []) base.add(value);
-  for (const value of profile.permission_overrides?.deny ?? []) base.delete(value);
-  return base;
+  return new Set(effectivePermissions(profile, {status: Object.hasOwn(rolePermissions,profile.role)?"active":"inactive",permissions:rolePermissions[profile.role]??[]}));
 }
 
 export function assignedTo(profile: Profile, order: OrderRecord): boolean {
@@ -81,14 +79,10 @@ export function canReceive(kind: string, profile: Profile, permissions: Set<stri
 }
 
 async function directory() {
-  const [profiles, roles] = await Promise.all([
-    query<Profile>(`select p.id, p.username, p.email, p.full_name, p.role, p.is_active, p.permission_overrides,
-      u.id as shadow_id from users_profile p left join users u on lower(u.username) = lower(p.username) where p.is_active = true`),
-    query<{ name: string; permissions: unknown }>("select name, permissions from roles where status = 'active'"),
-  ]);
-  const rolePermissions: Record<string, string[]> = {};
-  for (const role of roles.rows) rolePermissions[role.name] = list(role.permissions);
-  return { profiles: profiles.rows, rolePermissions };
+  const {profiles,roles}=await authorizationDirectory();
+  const rolePermissions: Record<string,string[]>={};
+  for(const role of roles)rolePermissions[role.name]=list(role.permissions);
+  return {profiles:profiles as Profile[],rolePermissions};
 }
 
 async function add(recipient: Profile, eventKey: string, kind: string, title: string, body: string, targetKind: string, targetId: string | null) {

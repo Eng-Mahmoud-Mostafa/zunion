@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Loader2, Lock, Coins, FilePlus2, FileText, IdCard, Info, Layers, Plus, Printer, Search, ShoppingCart, UserRound, Users, Wallet, X } from "lucide-react";
 import { normalizeDigitsToEnglish } from "../utils/formatters";
 
@@ -77,6 +77,8 @@ type Props = {
   session: { role: string; fullName?: string; username?: string };
   /** Opens that customer's account directly (from another customer page). */
   initialCustomerId?: string;
+  workspacePeriod?: string;
+  permissions?: string[];
   onOrderClick?: (orderId: string) => void;
 };
 
@@ -143,6 +145,7 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   const payload = (await response.json().catch(() => ({}))) as { message?: string };
   if (!response.ok) {
+    if(response.status===423)window.dispatchEvent(new Event("finance-locked"));
     const error = new Error(payload.message || "حدث خطأ، يرجى المحاولة مرة أخرى");
     (error as Error & { status?: number }).status = response.status;
     throw error;
@@ -257,7 +260,13 @@ ${data.closing ? `<div class="closing"><h2>ملخص إقفال الحساب</h2>
 </body></html>`;
 }
 
-export default function CustomerLedgerPage({ customers, parties, session, initialCustomerId, onOrderClick }: Props) {
+export default function CustomerLedgerPage({ customers, parties, session, initialCustomerId, onOrderClick, workspacePeriod, permissions }: Props) {
+  const instanceId=useId();
+  const controlId=(name:string)=>`${instanceId}-${name}`;
+  const [fromDate,setFromDate]=useState(workspacePeriod?`${workspacePeriod}-01`:"");
+  const periodEnd=workspacePeriod ? `${workspacePeriod}-${new Date(Number(workspacePeriod.slice(0,4)),Number(workspacePeriod.slice(5)),0).getDate()}` : "";
+  const [toDate,setToDate]=useState(periodEnd);
+  const [pageOffset,setPageOffset]=useState(0);
   const [party, setParty] = useState("");
   const [customerId, setCustomerId] = useState(initialCustomerId ?? "");
   const [search, setSearch] = useState("");
@@ -289,8 +298,8 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
   const openLock = useRef(false);
   const openKey = useRef("");
 
-  const canPay = ["Master", "Helper", "Operator"].includes(session.role);
-  const canOpenPeriod = ["Master", "Helper"].includes(session.role);
+  const canPay = workspacePeriod ? !!permissions?.includes("revenues.create") && !!permissions?.includes("customers.edit") : ["Master", "Helper", "Operator"].includes(session.role);
+  const canOpenPeriod = !workspacePeriod && ["Master", "Helper"].includes(session.role);
 
   const selected = useMemo(() => customers.find((c) => c.id === customerId) ?? null, [customers, customerId]);
 
@@ -322,7 +331,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
   }, []);
 
   function chooseCustomer(id: string) {
-    setCustomerId(id);
+    setCustomerId(id);setPageOffset(0);
     setPeriodId("");
     setData(null); // never keep showing the previous customer's figures
     setError("");
@@ -348,6 +357,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
   // Load the whole ledger of the selected customer/period (pages are followed so balances stay exact).
   useEffect(() => {
     if (!customerId) { setData(null); return; }
+    if(workspacePeriod && (!fromDate || !toDate || fromDate<`${workspacePeriod}-01` || toDate>periodEnd || fromDate>toDate)){setData(null);setError("اختر نطاق تاريخ داخل الشهر المفتوح");return;}
     let active = true;
     const controller = new AbortController();
     setLoading(true);
@@ -355,16 +365,19 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
     (async () => {
       const collected: LedgerRow[] = [];
       let first: LedgerData | null = null;
-      for (let offset = 0; active; ) {
+      for (let offset = workspacePeriod ? pageOffset : 0; active; ) {
         const qs = new URLSearchParams({ limit: "2000", offset: String(offset) });
         if (periodId) qs.set("period_id", periodId);
-        const page = await api<LedgerData>(`/api/account-ledger/${encodeURIComponent(customerId)}?${qs.toString()}`, { signal: controller.signal });
+        if(workspacePeriod) {
+          qs.set("from",fromDate);qs.set("to",new Date(Date.parse(toDate)+86400000).toISOString().slice(0,10));
+        }
+        const page = await api<LedgerData>(`${workspacePeriod?"/api/finance/customer-ledger":"/api/account-ledger"}/${encodeURIComponent(customerId)}?${qs.toString()}`, { signal: controller.signal });
         first = first ?? page;
         collected.push(...page.rows);
-        if (!page.hasMore || page.rows.length === 0) break;
+        if (workspacePeriod || !page.hasMore || page.rows.length === 0) break;
         offset += page.rows.length;
       }
-      if (active && first) setData({ ...first, rows: collected, hasMore: false });
+      if (active && first) setData({ ...first, rows: collected, hasMore: workspacePeriod?first.hasMore:false });
     })()
       .catch((err: unknown) => {
         if (!active) return;
@@ -373,8 +386,9 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [customerId, periodId, tick]);
+  }, [customerId, periodId, tick, workspacePeriod, fromDate, toDate, pageOffset]);
 
+  useEffect(()=>{const refresh=()=>setTick(v=>v+1);window.addEventListener("finance-changed",refresh);return ()=>window.removeEventListener("finance-changed",refresh);},[]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 6000);
@@ -389,7 +403,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
     if (!view || !canPay || !viewingActive) return;
     payKey.current = newKey(); // one key per modal session: a retry after a network error cannot double-post
     payLock.current = false;
-    setPayAmount(""); setPayDate(todayIso()); setPayMethod(PAYMENT_METHODS[0][0]); setPayNotes(""); setPayError(""); setPaySaving(false);
+    setPayAmount(""); setPayDate(workspacePeriod?`${workspacePeriod}-01`:todayIso()); setPayMethod(PAYMENT_METHODS[0][0]); setPayNotes(""); setPayError(""); setPaySaving(false);
     setPayOpen(true);
   }
 
@@ -399,6 +413,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
     if (!Number.isFinite(amount) || amount <= 0) return setPayError("أدخل مبلغًا صحيحًا أكبر من صفر");
     if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) return setPayError("المبلغ يجب ألا يزيد عن خانتين عشريتين");
     if (!payDate) return setPayError("اختر تاريخ الدفع");
+    if(workspacePeriod && (payDate<`${workspacePeriod}-01` || payDate>periodEnd))return setPayError("اختر تاريخاً داخل الشهر المفتوح");
     payLock.current = true;
     setPaySaving(true);
     setPayError("");
@@ -407,6 +422,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
         method: "POST",
         body: JSON.stringify({ amount, date: payDate, method: payMethod, notes: payNotes.trim(), client_key: payKey.current, period_id: view.period.id }),
       });
+      window.dispatchEvent(new Event("finance-changed"));
       setPayOpen(false);
       setNotice({ text: "تم تسجيل الدفعة بنجاح", ok: true });
       setTick((value) => value + 1);
@@ -455,11 +471,12 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
   const currentPeriod = view?.periods.find((p) => p.id === view.period.id);
   function printStatement() {
-    if (!view || !currentPeriod) return;
+    if (!view || (!currentPeriod && !workspacePeriod)) return;
+    if(workspacePeriod && view.total>100){setNotice({text:"اختر نطاق تاريخ يعرض 100 حركة أو أقل لطباعة كشف كامل",ok:false});return;}
     const win = window.open("", "_blank", "width=1100,height=800");
     if (!win) { setNotice({ text: "المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.", ok: false }); return; }
     win.document.open();
-    win.document.write(buildPrintHtml(view, periodLabel(currentPeriod)));
+    win.document.write(buildPrintHtml(view, workspacePeriod || periodLabel(currentPeriod!)));
     win.document.close();
   }
 
@@ -467,16 +484,17 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
   return (
     <div className="cl-page" dir="rtl">
+      {workspacePeriod && <div className="finance-toolbar"><label>من تاريخ<input type="date" min={`${workspacePeriod}-01`} max={toDate} value={fromDate} onChange={e=>{setFromDate(e.target.value);setPageOffset(0);}} /></label><label>إلى تاريخ<input type="date" min={fromDate} max={periodEnd} value={toDate} onChange={e=>{setToDate(e.target.value);setPageOffset(0);}} /></label></div>}
       <div className="cl-picker-bar">
         <div className="cl-pick cl-pick-customer" ref={pickerRef}>
-          <label htmlFor="cl-customer" className="cl-pick-label"><UserRound size={24} aria-hidden="true" />اختر العميل</label>
+          <label htmlFor={controlId("cl-customer")} className="cl-pick-label"><UserRound size={24} aria-hidden="true" />اختر العميل</label>
           <div className="cl-combo">
             <Search size={20} aria-hidden="true" className="cl-combo-icon" />
             <input
-              id="cl-customer"
+              id={controlId("cl-customer")}
               role="combobox"
               aria-expanded={pickerOpen}
-              aria-controls="cl-customer-list"
+              aria-controls={controlId("cl-customer-list")}
               autoComplete="off"
               placeholder={selected ? `${selected.client_name} — ${selected.client_code}` : "ابحث باسم العميل أو كود العميل ..."}
               value={search}
@@ -488,7 +506,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
             ) : null}
             <ChevronDown size={20} aria-hidden="true" className="cl-chevron" />
             {pickerOpen ? (
-              <div className="cl-combo-list" id="cl-customer-list" role="listbox">
+              <div className="cl-combo-list" id={controlId("cl-customer-list")} role="listbox">
                 {results.length === 0 ? <div className="cl-combo-empty">لا يوجد عملاء مطابقون</div> : null}
                 {results.map((customer) => (
                   <div
@@ -510,9 +528,9 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
           </div>
         </div>
         <div className="cl-pick cl-pick-party">
-          <label htmlFor="cl-party" className="cl-pick-label"><Users size={22} aria-hidden="true" />طرف</label>
+          <label htmlFor={controlId("cl-party")} className="cl-pick-label"><Users size={22} aria-hidden="true" />طرف</label>
           <div className="cl-select">
-            <select id="cl-party" value={party} onChange={(event) => changeParty(event.target.value)}>
+            <select id={controlId("cl-party")} value={party} onChange={(event) => changeParty(event.target.value)}>
               <option value="">الكل</option>
               {partyOptions.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
@@ -522,25 +540,26 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
       </div>
 
       <div className="cl-actions">
-        <OutlineAction disabled={!view || loading} onClick={printStatement}><Printer size={20} aria-hidden="true" />طباعة كشف الحساب</OutlineAction>
+        <OutlineAction disabled={!view || loading || (!!workspacePeriod && !permissions?.includes("customers.print"))} onClick={printStatement}><Printer size={20} aria-hidden="true" />طباعة كشف الحساب</OutlineAction>
         <button type="button" className="cl-btn-red" disabled={!view || !canPay || !viewingActive} onClick={openPayment} title={!canPay ? "ليس لديك صلاحية لإضافة دفعة" : !viewingActive && view ? "الفترة المحاسبية مغلقة" : undefined}>
           <Plus size={20} aria-hidden="true" />إضافة دفعة
         </button>
-        <OutlineAction disabled={!view || !canOpenPeriod || !viewingActive} onClick={openNewPeriodDialog} title={!canOpenPeriod ? "ليس لديك صلاحية لفتح حساب جديد" : !viewingActive && view ? "افتح الحساب الجديد من الحساب الحالي" : undefined}>
+        {!workspacePeriod && <OutlineAction disabled={!view || !canOpenPeriod || !viewingActive} onClick={openNewPeriodDialog} title={!canOpenPeriod ? "ليس لديك صلاحية لفتح حساب جديد" : !viewingActive && view ? "افتح الحساب الجديد من الحساب الحالي" : undefined}>
           <FilePlus2 size={20} aria-hidden="true" />فتح حساب جديد
-        </OutlineAction>
-        <div className="cl-period">
-          <label htmlFor="cl-period">الفترة المحاسبية</label>
+        </OutlineAction>}
+        {!workspacePeriod && <div className="cl-period">
+          <label htmlFor={controlId("cl-period")}>الفترة المحاسبية</label>
           <div className="cl-select">
-            <select id="cl-period" disabled={!view || loading} value={periodId || view?.periods.find((p) => p.status === "active")?.id || ""} onChange={(event) => { const next = event.target.value; const activeId = view?.periods.find((p) => p.status === "active")?.id; setPeriodId(next === activeId ? "" : next); }}>
+            <select id={controlId("cl-period")} disabled={!view || loading} value={periodId || view?.periods.find((p) => p.status === "active")?.id || ""} onChange={(event) => { const next = event.target.value; const activeId = view?.periods.find((p) => p.status === "active")?.id; setPeriodId(next === activeId ? "" : next); }}>
               {!view ? <option value="">—</option> : null}
               {[...(view?.periods ?? [])].reverse().map((p) => <option key={p.id} value={p.id}>{periodLabel(p)}</option>)}
             </select>
             <ChevronDown size={18} aria-hidden="true" className="cl-chevron" />
           </div>
-        </div>
+        </div>}
       </div>
 
+      {workspacePeriod && <div className="finance-toolbar"><button disabled={pageOffset===0} onClick={()=>setPageOffset(Math.max(0,pageOffset-100))}>السابق</button><span>{view?.total??0} حركة</span><button disabled={!view?.hasMore} onClick={()=>setPageOffset(pageOffset+100)}>التالي</button></div>}
       {notice ? <div className={`cl-notice${notice.ok ? " ok" : " bad"}`} role="status">{notice.text}</div> : null}
       {error ? <div className="cl-notice bad" role="alert">{error}</div> : null}
 
@@ -647,8 +666,8 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
       {payOpen && view ? (
         <div className="cl-modal-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !paySaving) setPayOpen(false); }}>
-          <form className="cl-modal" role="dialog" aria-modal="true" aria-labelledby="cl-pay-title" onSubmit={(event) => { event.preventDefault(); void savePayment(); }} noValidate>
-            <h3 id="cl-pay-title">إضافة دفعة</h3>
+          <form className="cl-modal" role="dialog" aria-modal="true" aria-labelledby={controlId("cl-pay-title")} onSubmit={(event) => { event.preventDefault(); void savePayment(); }} noValidate>
+            <h3 id={controlId("cl-pay-title")}>إضافة دفعة</h3>
             <label>اسم العميل<input value={view.customer.name} readOnly /></label>
             <label>المبلغ المدفوع<input inputMode="decimal" autoFocus value={payAmount} onChange={(event) => setPayAmount(event.target.value)} placeholder="0.00" dir="ltr" /></label>
             <label>تاريخ الدفع<input type="date" value={payDate} onChange={(event) => setPayDate(event.target.value)} /></label>
@@ -669,9 +688,9 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
       {openModal && view ? (
         <div className="cl-modal-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !openSaving) setOpenModal(false); }} onKeyDown={(event) => { if (event.key === "Escape" && !openSaving) setOpenModal(false); }}>
-          <form className="cl-modal cl-modal-open" role="dialog" aria-modal="true" aria-labelledby="cl-open-title" onSubmit={(event) => { event.preventDefault(); void confirmNewPeriod(); }} noValidate>
+          <form className="cl-modal cl-modal-open" role="dialog" aria-modal="true" aria-labelledby={controlId("cl-open-title")} onSubmit={(event) => { event.preventDefault(); void confirmNewPeriod(); }} noValidate>
             <div className="cl-modal-head">
-              <h3 id="cl-open-title"><FilePlus2 size={22} aria-hidden="true" />فتح حساب جديد</h3>
+              <h3 id={controlId("cl-open-title")}><FilePlus2 size={22} aria-hidden="true" />فتح حساب جديد</h3>
               <span role="button" tabIndex={0} className="cl-modal-x" aria-label="إغلاق" onClick={() => { if (!openSaving) setOpenModal(false); }} onKeyDown={(event) => { if ((event.key === "Enter" || event.key === " ") && !openSaving) setOpenModal(false); }}><X size={20} /></span>
             </div>
             <div className="cl-modal-body">

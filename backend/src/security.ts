@@ -20,6 +20,7 @@ export function nextTokenVersion(current?: number | null) {
 }
 
 export type AppSession = {
+  userId?: string;
   sessionId?: string;
   email?: string;
   username?: string;
@@ -88,7 +89,7 @@ const APP_SESSION_COOKIE = "zunion_app_session";
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const raw = req.cookies?.[APP_SESSION_COOKIE];
-  const session = typeof raw === "string" ? verifyAppSession(raw) : null;
+  const session = req.authorizedSession ?? (typeof raw === "string" ? verifyAppSession(raw) : null);
   if (req.sessionRevoked || !appSessionLive(session)) return res.status(401).json({ message: "Unauthorized" });
 
   const email = session.email || `${session.username || "user"}@zunion.local`;
@@ -110,7 +111,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     if (Number(session.tokenVersion ?? 0) < Number(row.token_version ?? 0)) {
       return res.status(401).json({ message: "انتهت الجلسة. سجل الدخول مرة أخرى" });
     }
-    req.user = { id: row.id, email: row.email, role: databaseRole === role ? row.role : role };
+    req.user = { id: row.id, email: row.email, role };
     return next();
   } catch (error) {
     console.error("requireAuth: database error during session validation.", error instanceof Error ? error.message : error);
