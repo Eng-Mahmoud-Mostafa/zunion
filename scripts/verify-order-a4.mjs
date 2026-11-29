@@ -32,6 +32,7 @@ try{
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".operation")).every(e=>e.getBoundingClientRect().width>650)'),true,'Methods use full page width');
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll("figure img")).every(e=>e.getBoundingClientRect().width>650)'),true,'Photos use the full printable width');
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".pictures")).every(e=>{const f=Array.from(e.children);return f.length<2||f[1].getBoundingClientRect().top>=f[0].getBoundingClientRect().bottom;})'),true,'Work order and logo photos are stacked');
+  assert.equal(await evaluate(cdp,'document.querySelectorAll(".continuation").length === document.querySelectorAll(".sheet").length-1 && Array.from(document.querySelectorAll("header h1")).every(e=>e.textContent.includes("اوردر رقم") && e.textContent.includes("00057"))'),true,'Continuation pages identify the order');
   const pdf=await cdp.send('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false});
   const path=join(out,`order-${count}.pdf`);writeFileSync(path,Buffer.from(pdf.data,'base64'));
   const info=spawnSync('pdfinfo',[path],{encoding:'utf8'});assert.equal(info.status,0,info.stderr);
@@ -39,6 +40,8 @@ try{
   assert.match(info.stdout,/A4/);
   if(count!==9)assert.equal(pages,count*2,`${count} methods with two photos each should print one photo per A4 sheet`);
   else{assert(pages>1);const text=spawnSync('python',['-c','import sys; from pypdf import PdfReader; print("".join(p.extract_text() for p in PdfReader(sys.argv[1]).pages).encode("ascii", "ignore").decode())',path],{encoding:'utf8'});assert(text.stdout.includes('END-OF-DETAILS'));}
+  const numbering=spawnSync('python',['-c','import sys,re; from pypdf import PdfReader; pages=PdfReader(sys.argv[1]).pages; assert all(re.search(str(i+1)+r"\\s*/\\s*"+str(len(pages)), p.extract_text()) for i,p in enumerate(pages))',path],{encoding:'utf8'});
+  assert.equal(numbering.status,0,numbering.stderr);
   console.log(`PASS ${count===9?'long details':count+' methods'}: A4, ${pages} page(s), all methods present, no horizontal clipping`);
  }
  console.log('PDF previews: '+out);
