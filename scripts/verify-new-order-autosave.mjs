@@ -77,6 +77,9 @@ try {
   check("unchanged draft navigates without another save", await page(`location.hash === '#drafts' && JSON.parse(sessionStorage.getItem('draft-writes') || '[]').length === ${beforeNoChange}`));
   await page(`document.querySelector('.drafts-row-actions button')?.click()`);
   await sleep(350);
+  await page(`document.querySelector('.operation-add-btn').click()`);
+  await page(`document.querySelector('.operation-add-btn').click()`);
+  check("three operation cards added", await page(`document.querySelectorAll('.operation-card').length === 3`));
   await page(`(() => {
     const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQAY3Y2wAAAAAElFTkSuQmCC';
     const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
@@ -84,15 +87,19 @@ try {
     transfer.items.add(new File([bytes], 'new-work.png', { type: 'image/png' }));
     const field = [...document.querySelectorAll('.image-clipboard-field')].find(x => x.textContent.includes('أمر الشغل'));
     field?.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
-    [...document.querySelectorAll('.sidebar-subitem')].find(x => x.textContent.trim() === 'حفظ مؤقت')?.click();
   })()`);
   await sleep(1600);
+  check("pasted image autosave keeps all three operation cards", await page(`document.querySelectorAll('.operation-card').length === 3 && !!document.querySelector('.operation-card .attachment-thumb img')`));
+  check("empty operation cards persisted in draft", await page(`JSON.parse(sessionStorage.getItem('draft-writes') || '[]').at(-1)?.body.operation_attachments.length === 3`));
+  await page(`[...document.querySelectorAll('.sidebar-subitem')].find(x => x.textContent.trim() === 'حفظ مؤقت')?.click()`);
+  await sleep(400);
   check("pending attachment saved before navigation", await page(`(() => { const writes = JSON.parse(sessionStorage.getItem('draft-writes') || '[]'); return location.hash === '#drafts' && writes.at(-1)?.method === 'PUT'; })()`));
   check("attachment URL sent to database", await page(`(() => { const writes = JSON.parse(sessionStorage.getItem('draft-writes') || '[]'); return writes.at(-1)?.body?.operation_attachments?.some(x => x.workOrderUrl === '/zunion-logo.png'); })()`));
   await cdp.send("Page.reload", { ignoreCache: true });
   await sleep(700);
   await page(`document.querySelector('.drafts-row-actions button')?.click()`);
   await sleep(350);
+  check("three operation cards survive refresh", await page(`document.querySelectorAll('.operation-card').length === 3`));
   check("new attachment survives refresh", await page(`document.querySelector('.image-clipboard-field .image-file-meta')?.textContent.includes('new-work.png')`));
 } catch (error) {
   console.error(error);

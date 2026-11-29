@@ -1570,7 +1570,8 @@ function orderFromApi(row: Record<string, unknown>): Order {
         }
       })();
       return (attachments as { method?: unknown; workOrder?: unknown; logo?: unknown; workOrderUrl?: unknown; logoUrl?: unknown }[])
-        .filter((item) => item && (String(item.method ?? "").trim() || item.workOrder === true || item.logo === true))
+        // Drafts may include deliberately added, still-empty operation cards.
+        .filter((item) => item && typeof item === "object")
         .map((item) => ({
           method: String(item.method ?? "").trim(),
           logoImage: String(item.logoUrl ?? ""),
@@ -1631,7 +1632,7 @@ function orderToApi(order: Order) {
     details: calculated.details,
     draft: calculated.draft === true,
     operation_attachments: (calculated.operationItems || [])
-      .filter((item) => item.method.trim() || item.logoImage || item.workOrderImage)
+      .filter((item) => calculated.draft || item.method.trim() || item.logoImage || item.workOrderImage)
       .map((item) => ({
         method: item.method.trim(),
         workOrder: Boolean(item.workOrderImage),
@@ -9822,7 +9823,9 @@ function ZunionApp() {
   }, [anyDirty]);
 
   async function uploadOrderImages(order: Order): Promise<Order> {
-    const items = (order.operationItems || []).filter((item) => item.method.trim() || item.logoImage || item.workOrderImage);
+    // Preserve row positions: upload results are merged back into the live form.
+    // Removing blank cards here drops user-added rows and shifts image indexes.
+    const items = order.operationItems || [];
     if (!items.length) return order;
     const nextItems = await Promise.all(items.map(async (item) => {
       if (!item.logoImage.startsWith("data:") && !item.workOrderImage.startsWith("data:")) return item;
