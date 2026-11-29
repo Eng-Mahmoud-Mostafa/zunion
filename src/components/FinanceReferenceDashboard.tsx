@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { formatMoney } from "../utils/formatters";
 import type { DbTransaction } from "../services/statsService";
+import FinancialPeriodActions from './FinancialPeriodActions';
 
 const formatDateArabic = (date: string | null) =>
   date?.slice(0, 10).split("-").reverse().join("/") || "—";
@@ -40,6 +41,7 @@ type Props = {
   onAdd: (kind: "إيراد" | "مصروف") => void;
   onOrderClick?: (id: string) => void;
   children?: ReactNode;
+  sourceAction?: ReactNode;
 };
 export function FinancialSummary({
   title,
@@ -100,6 +102,7 @@ export default function FinanceReferenceDashboard({
   canExpense,
   onAdd,
   children,
+  sourceAction,
 }: Props) {
   const [category, setCategory] = useState("");
   const incomes = data.transactions.filter((r) =>
@@ -126,25 +129,7 @@ export default function FinanceReferenceDashboard({
   ];
   return (
     <div className="fr-dashboard" dir="rtl">
-      <div className="fr-period-actions" aria-label="إجراءات الفترات المحاسبية">
-        <span className="fr-period-caption">الفترة: {period}</span>
-        <span>ترحيل الصافي</span>
-        {[
-          "فتح أسبوع جديد",
-          "فتح شهر جديد",
-          "فتح حساب ربع سنوي",
-          "فتح حساب سنوي",
-        ].map((label) => (
-          <button
-            key={label}
-            type="button"
-            disabled
-            title="هذه العملية غير متاحة حتى التحقق من ربط الفترات والأرصدة الحالية"
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <FinancialPeriodActions period={period} canManage={canIncome&&canExpense} />
       <div className="fr-summary-grid">
         <FinancialSummary
           title="إجمالي الإيرادات"
@@ -173,6 +158,7 @@ export default function FinanceReferenceDashboard({
               <strong dir="ltr">{formatMoney(source.net)}</strong>
             </div>
           ))}
+          {sourceAction}
           {!data.sources.length && (
             <p className="fr-empty">
               لا توجد حركات مرتبطة بمصادر دفع في هذه الفترة

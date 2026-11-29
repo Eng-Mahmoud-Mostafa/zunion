@@ -1,4 +1,5 @@
 import { decimalSum, financeRange, financialRows, readFinancialPeriod, invalidateFinancialReads, summarizeRows, availableYears } from "./financeRead.js";
+import { lockFinancialPosting, assertFinancialDateOpen, openFinancialPeriod, transferFinancialPeriod } from './financialPeriods.js';
 import { authorizeSession, permissionsForProfile } from "./authorization.js";
 import { maintenanceStatus, requireMaintenance, unlockMaintenance } from "./financeMaintenance.js";
 import { CREATOR_NAME_SQL, CREATOR_NAME_JOIN, resolveOrderCreators, resolveArchivedCreators } from "./creatorNames.js";
@@ -15,7 +16,7 @@ import multer from "multer";
 import { z } from "zod";
 import { config, type UserRole } from "./config.js";
 import { query, tx } from "./db.js";
-import { appSessionLive, audit, canSeeFinancials, hashSecret, nextTokenVersion, otpCode, randomToken, requireAuth, requireRole, signAppSession, verifyAppSession, type AppSession } from "./security.js";
+import { appSessionLive, audit, hashSecret, nextTokenVersion, otpCode, randomToken, requireAuth, requireRole, signAppSession, verifyAppSession, type AppSession } from "./security.js";
 import { sendVerificationEmail } from "./email.js";
 import { attendanceImportSchema, customerSchema, customerTransactionSchema, customerTransactionUpdateSchema, finishingSchema, machineAssignmentSchema, machineCreateSchema, machineMoveSchema, machineReorderSchema, machineSchema, machineUpdateSchema, orderSchema, partyCreateSchema, partyUpdateSchema, printingSchema, problemSchema, productSchema, sewingSchema, staffSchema, statusSchema, workerCreateSchema, workerSchema, workerUpdateSchema } from "./validation.js";
 import { analyzeImport, applyImport, type ExistingEmployee } from "./attendance.js";
@@ -173,10 +174,11 @@ function workStageFromStatus(status: string) {
   return "new";
 }
 
-function stripFinancial<T extends Record<string, unknown>>(row: T, role: UserRole): T {
-  if (canSeeFinancials(role)) return row;
+function financialAllowed(req:express.Request){return appSessionHasPermission(loadAppSessionCookie(req),'dailyAccounts.view');}
+function stripFinancial<T extends Record<string, unknown>>(row: T, req:express.Request): T {
+  if (financialAllowed(req)) return row;
   const clone = { ...row };
-  for (const key of ["price", "total", "paid", "remaining", "old_account", "net_account"]) delete clone[key];
+  for (const key of ["price", "total", "paid", "remaining", "old_account", "net_account", "total_unpaid_balance"]) delete clone[key];
   return clone as T;
 }
 
@@ -349,6 +351,7 @@ async function supabaseRest<T>(path: string, init: RequestInit = {}): Promise<T>
   }
   const response = await fetch(`${config.supabaseUrl}/rest/v1/${path}`, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(20000),
     headers: {
       apikey: config.supabaseServiceKey,
       Authorization: `Bearer ${config.supabaseServiceKey}`,
@@ -579,6 +582,8 @@ async function makeSession(user: AppUser, stayLoggedIn = true) {
   return {
     session: {
       sessionId: String(crypto.randomUUID()),
+      userId: user.id,
+      authSource: user.source,
       email: user.email,
       username: user.username,
       fullName: user.full_name,
@@ -711,7 +716,7 @@ app.post("/api/auth/login", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "اسم المستخدم وكلمة المرور مطلوبان." });
   const username = parsed.data.username.trim().toLowerCase();
   const profile = await loadProfile(username);
-  if (!profile || profile.is_active === false) return res.status(401).json({ error: "اسم المستخدم أو كلمة المرور غير صحيحة." });
+  if (!profile || profile.is_active === false || ((config.nodeEnv==='production'||Boolean(process.env.VERCEL))&&profile.source==='seeded')) return res.status(401).json({ error: "اسم المستخدم أو كلمة المرور غير صحيحة." });
   if (!passwordValid(profile, parsed.data.password)) return res.status(401).json({ error: "اسم المستخدم أو كلمة المرور غير صحيحة." });
   const { session, maxAge } = await makeSession(profile, parsed.data.stayLoggedIn);
   if (config.supabaseUrl && config.supabaseServiceKey && profile.id) {
@@ -1495,7 +1500,7 @@ app.get("/api/orders", requireAuth, async (req, res) => {
   const { rows } = await queryWithEditSummary((withEdits) =>
     `select o.*, ${CREATOR_NAME_SQL} as creator_name${withEdits ? `, ${ORDER_EDIT_SUMMARY_SELECT}` : ""}
      from orders o ${CREATOR_NAME_JOIN} ${withEdits ? ORDER_EDIT_SUMMARY_JOIN : ""} ${sqlWhere} order by created_at desc`, params);
-  res.json({ orders: rows.map((row) => stripFinancial(row, req.user!.role)) });
+  res.json({ orders: rows.map((row) => stripFinancial(row, req)) });
 });
 
 /**
@@ -1534,7 +1539,7 @@ app.get("/api/orders/archive", requireAuth, async (req, res) => {
   const { rows } = await queryWithEditSummary((withEdits) =>
     `select o.*, ${CREATOR_NAME_SQL} as creator_name${withEdits ? `, ${ORDER_EDIT_SUMMARY_SELECT}` : ""}
      from orders o ${CREATOR_NAME_JOIN} ${withEdits ? ORDER_EDIT_SUMMARY_JOIN : ""} ${sqlWhere} order by o.completed_at desc, o.created_at desc`, params);
-  res.json({ orders: rows.map((row) => stripFinancial(row, req.user!.role)) });
+  res.json({ orders: rows.map((row) => stripFinancial(row, req)) });
 });
 
 app.post("/api/orders", requireAuth, requireRole("Master", "Helper", "Operator", "Supervisor"), async (req, res) => {
@@ -1619,7 +1624,7 @@ app.get("/api/orders/:id", requireAuth, async (req, res) => {
   if (!order) return res.status(404).json({ message: "Order not found" });
   if (!await canReadOrderRecord(req, order)) return res.status(403).json({ message: "Forbidden" });
   const files = await query("select id, file_type, original_name, mime_type, size, created_at from order_files where order_id=$1 order by created_at desc", [id]);
-  res.json({ order: stripFinancial(order, req.user!.role), files: files.rows });
+  res.json({ order: stripFinancial(order, req), files: files.rows });
 });
 
 app.get("/api/orders/:id/qr", async (req, res) => {
@@ -1647,10 +1652,10 @@ app.get("/api/orders/:id/details", requireAuth, async (req, res) => {
     [id],
   );
   res.json({
-    order: stripFinancial(order, req.user!.role),
-    customer: canSeeFinancials(req.user!.role) ? customer : customer ? { id: customer.id, name: customer.name, code: customer.code, phone: customer.phone, source_party: customer.source_party } : null,
+    order: stripFinancial(order, req),
+    customer: financialAllowed(req) ? customer : customer ? { id: customer.id, name: customer.name, code: customer.code, phone: customer.phone, source_party: customer.source_party } : null,
     files: files.rows,
-    activity: canSeeFinancials(req.user!.role) ? activity.rows : activity.rows.map(({old_value_json, new_value_json, ...entry}) => entry),
+    activity: financialAllowed(req) ? activity.rows : activity.rows.map(({old_value_json, new_value_json, ...entry}) => entry),
   });
 });
 
@@ -1749,7 +1754,7 @@ app.put("/api/orders/:id", requireAuth, requireRole("Master", "Helper", "Operato
 app.get("/api/orders/:id/history", requireAuth, async (req, res) => {
   const history = await loadOrderHistory(param(req.params.id));
   if (!history) return res.status(404).json({ message: "Order not found" });
-  if (!canSeeFinancials(req.user!.role)) {
+  if (!financialAllowed(req)) {
     const hidden = new Set(["price", "paid", "old_account"]);
     history.edits = history.edits.map((edit) => ({ ...edit, changes: (edit.changes || []).filter((change) => !hidden.has(change.field)) }));
   }
@@ -1824,7 +1829,7 @@ app.patch("/api/orders/:id/sewing", requireAuth, requireRole("Master", "Helper",
   await audit(req.user!, "SEWING_UPDATED", "orders", id, { sewing_worker: oldOrder.sewing_worker ?? "", sewing_status: oldOrder.sewing_status ?? "" }, parsed.data);
   const saved = await loadOrder(id);
   if (saved) await tryNotify(() => staffChanged(oldOrder, saved));
-  res.json({ order: saved ? stripFinancial(saved, req.user!.role) : null });
+  res.json({ order: saved ? stripFinancial(saved, req) : null });
 });
 
 app.patch("/api/orders/:id/printing", requireAuth, requireRole("Master", "Helper", "Operator", "Supervisor", "Worker"), async (req, res) => {
@@ -1842,7 +1847,7 @@ app.patch("/api/orders/:id/printing", requireAuth, requireRole("Master", "Helper
   await audit(req.user!, "PRINTING_UPDATED", "orders", id, { printing_worker: oldOrder.printing_worker ?? "", printing_status: oldOrder.printing_status ?? "" }, parsed.data);
   const saved = await loadOrder(id);
   if (saved) await tryNotify(() => staffChanged(oldOrder, saved));
-  res.json({ order: saved ? stripFinancial(saved, req.user!.role) : null });
+  res.json({ order: saved ? stripFinancial(saved, req) : null });
 });
 
 function requireProductionPermission(action: "operation.view" | "operation.update") {
@@ -1855,7 +1860,7 @@ app.get("/api/production/:stage/queue", requireAuth, requireProductionPermission
  const stage=param(req.params.stage);
  if(stage!=="printing" && stage!=="sewing" && stage!=="embroidery") return res.sendStatus(400);
  const queue = await readProductionQueue(stage);
- res.json({...queue, orders:(await resolveOrderCreators(queue.orders)).map(order => stripFinancial(order,req.user!.role))});
+ res.json({...queue, orders:(await resolveOrderCreators(queue.orders)).map(order => stripFinancial(order, req))});
 });
 app.put("/api/production/:stage/queue", requireAuth, requireProductionPermission("operation.update"), async(req,res)=>{
  const stage=param(req.params.stage);
@@ -1865,7 +1870,7 @@ app.put("/api/production/:stage/queue", requireAuth, requireProductionPermission
  const saved=await saveProductionQueue(stage,parsed.data.ids,parsed.data.revision,req.user!);
  if(!saved) return res.status(409).json({message:"تغير الطابور بواسطة مستخدم آخر. أعد التحميل ثم رتب من جديد."});
  const queue = await readProductionQueue(stage);
- res.json({...queue, orders:(await resolveOrderCreators(queue.orders)).map(order => stripFinancial(order,req.user!.role))});
+ res.json({...queue, orders:(await resolveOrderCreators(queue.orders)).map(order => stripFinancial(order, req))});
 });
 app.get("/api/production/:stage/archive", requireAuth, requireProductionPermission("operation.view"), async(req,res)=>{
  const stage=param(req.params.stage);
@@ -1895,9 +1900,9 @@ app.patch("/api/orders/:id/complete-production", requireAuth, requireProductionP
   if (result.outcome === "wrong-type") return res.status(400).json({ message: "الأوردر لا ينتمي إلى هذه المرحلة" });
   if (result.outcome === "draft") return res.status(409).json({ message: "لا يمكن إنهاء أوردر محفوظ مؤقتاً" });
   if (result.outcome === "ineligible") return res.status(409).json({ message: "هذا الأوردر لم يعد متاحاً في هذه المرحلة" });
-  if (result.outcome === "already-transferred") return res.json({ ok: true, alreadyTransferred: true, order: stripFinancial(result.current, req.user!.role) });
+  if (result.outcome === "already-transferred") return res.json({ ok: true, alreadyTransferred: true, order: stripFinancial(result.current, req) });
   await tryNotify(() => orderChanged(result.previous, result.current));
-  res.json({ ok: true, order: stripFinancial(result.current, req.user!.role) });
+  res.json({ ok: true, order: stripFinancial(result.current, req) });
 });
 
 app.patch("/api/orders/:id/finishing", requireAuth, requireRole("Master", "Helper", "Operator", "Supervisor", "Worker", "Finishing", "Finish"), async (req, res) => {
@@ -1915,7 +1920,7 @@ app.patch("/api/orders/:id/finishing", requireAuth, requireRole("Master", "Helpe
   await audit(req.user!, "FINISHING_UPDATED", "orders", id, { finishing_worker: oldOrder.finishing_worker ?? "", finishing_status: oldOrder.finishing_status ?? "" }, parsed.data);
   const saved = await loadOrder(id);
   if (saved) await tryNotify(() => orderChanged(oldOrder, saved));
-  res.json({ order: saved ? stripFinancial(saved, req.user!.role) : null });
+  res.json({ order: saved ? stripFinancial(saved, req) : null });
 });
 
 
@@ -2104,7 +2109,7 @@ app.patch("/api/orders/:id/status", requireAuth, async (req, res) => {
 
 app.get("/api/machine-assignments", requireAuth, requireProductionPermission("operation.view"), requireRole("Master", "Helper", "Operator", "Supervisor", "Worker", "Finishing", "Finish"), async (req, res) => {
   const snapshot = await machineDistributionSnapshot();
-  res.json({...snapshot, orders:(await resolveOrderCreators(snapshot.orders)).map(order=>stripFinancial(order,req.user!.role))});
+  res.json({...snapshot, orders:(await resolveOrderCreators(snapshot.orders)).map(order=>stripFinancial(order, req))});
 });
 
 app.post("/api/machine-assignments", requireAuth, requireProductionPermission("operation.update"), requireRole("Master", "Helper", "Operator", "Supervisor", "Worker"), async (req, res) => {
@@ -2288,8 +2293,18 @@ app.patch("/api/parties/:id", requireAuth, requireRole("Master"), async (req, re
 app.delete("/api/orders/:id", requireAuth, requireRole("Master"), async (req, res) => {
   const id = param(req.params.id);
   const oldOrder = await loadOrder(id);
-  await query("delete from machine_assignments where order_id=$1", [id]);
-  await query("delete from orders where id=$1", [id]);
+  if(!oldOrder)return res.status(404).json({message:'الأوردر غير موجود'});
+  try{await tx(async client=>{
+   const run=(sql:string,params:unknown[]=[])=>client.query(sql,params);await lockFinancialPosting(run);
+   const current=await client.query("select paid,to_char(created_at at time zone 'Africa/Cairo','YYYY-MM-DD') finance_date from orders where id=$1 for update",[id]);
+   const history=await client.query('select id from customer_account_transactions where order_id=$1 limit 1',[id]);
+   if(Number(current.rows[0]?.paid)>0||history.rows.length)throw Object.assign(new Error('لا يمكن حذف أوردر مرتبط بدفعات أو حركات مالية مسجلة'),{status:409});
+   const archived=await client.query("select p.id from customer_account_periods p join orders o on o.customer_id=p.customer_id where o.id=$1 and p.status='closed' and p.closed_at>=o.created_at limit 1",[id]);
+   const linked=config.supabaseUrl&&config.supabaseServiceKey?await supabaseRest<Array<{id:string}>>(`transactions?select=id&backend_order_id=eq.${encodeURIComponent(id)}&limit=1`):[];
+   if(archived.rows.length||linked.length)throw Object.assign(new Error('لا يمكن حذف أوردر محفوظ في فترة مغلقة أو مرتبط بحركة مالية'),{status:409});
+   if(current.rows[0]?.finance_date)await assertFinancialDateOpen(run,current.rows[0].finance_date);
+   await client.query('delete from machine_assignments where order_id=$1',[id]);await client.query('delete from orders where id=$1',[id]);
+  });}catch(error){if((error as {status?:number}).status===409)return res.status(409).json({message:(error as Error).message});throw error;}
   await audit(req.user!, "ORDER_DELETED", "orders", id, oldOrder, undefined);
   res.json({ ok: true });
 });
@@ -2479,7 +2494,18 @@ app.delete("/api/customers/:id", requireAuth, requireAppPermission("customers.de
     if (orders.rows.length > 0) {
       return res.status(409).json({ message: "لا يمكن حذف هذا العميل لوجود طلبات مرتبطة به" });
     }
-    await query("delete from customers where id=$1", [id]);
+    const removed=await tx(async client=>{
+      await lockFinancialPosting((sql,params=[])=>client.query(sql,params));
+      await client.query('select id from customers where id=$1 for update',[id]);
+      const finance=await client.query(`select exists(select 1 from customer_account_transactions where customer_id=$1)
+       or exists(select 1 from orders where customer_id=$1)
+       or exists(select 1 from customer_account_periods where customer_id=$1)
+       or exists(select 1 from customer_accounts where customer_id=$1 and opening_balance<>0)
+       or exists(select 1 from customers where id=$1 and old_balance<>0) as recorded`,[id]);
+      if(finance.rows[0]?.recorded)return false;
+      await client.query('delete from customers where id=$1',[id]);return true;
+    });
+    if(!removed)return res.status(409).json({message:'لا يمكن حذف عميل له حركات مالية أو أرصدة أو فترات محاسبية مسجلة'});
     await audit(req.user!, "CUSTOMER_DELETED", "customers", id, old.rows[0]);
     res.json({ ok: true });
   } catch (error) {
@@ -2495,7 +2521,7 @@ app.get("/api/customers/:id/orders", requireAuth, requireRole("Master", "Helper"
 
 // "الكل / جميع العملاء": no customer filter at all, so the statement covers every
 // customer's recorded work and payments.
-app.get("/api/customer-accounts/transactions", requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.get("/api/customer-accounts/transactions", requireAppPermission("customers.view"), requireAuth, async (req, res) => {
   const result = await listTransactions(null, {
     from: String(req.query.from ?? "") || undefined,
     to: String(req.query.to ?? "") || undefined,
@@ -2509,7 +2535,7 @@ app.get("/api/customer-accounts/transactions", requireAuth, requireRole("Master"
   res.json(result);
 });
 
-app.get("/api/customer-accounts/:id", requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.get("/api/customer-accounts/:id", requireAppPermission("customers.view"), requireAuth, async (req, res) => {
   const customerId = param(req.params.id);
   const customer = await query("select * from customers where id=$1", [customerId]);
   if (!customer.rows[0]) return res.status(404).json({ message: "Customer not found" });
@@ -2519,7 +2545,7 @@ app.get("/api/customer-accounts/:id", requireAuth, requireRole("Master", "Helper
 
 // Scoped by customer id only. The order number is an optional refinement, never
 // a precondition for loading the account.
-app.get("/api/customer-accounts/:id/transactions", requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.get("/api/customer-accounts/:id/transactions", requireAppPermission("customers.view"), requireAuth, async (req, res) => {
   const customerId = param(req.params.id);
   const customer = await query("select id from customers where id=$1", [customerId]);
   if (!customer.rows[0]) return res.status(404).json({ message: "Customer not found" });
@@ -2537,7 +2563,7 @@ app.get("/api/customer-accounts/:id/transactions", requireAuth, requireRole("Mas
   res.json(result);
 });
 
-app.post("/api/customer-accounts/transactions", requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.post("/api/customer-accounts/transactions", requireAppPermission("customers.edit"), requireAuth, async (req, res) => {
   const parsed = customerTransactionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid transaction", issues: parsed.error.issues });
   const txn = parsed.data;
@@ -2576,7 +2602,7 @@ app.post("/api/customer-accounts/transactions", requireAuth, requireRole("Master
   res.status(201).json({ transaction: row });
 });
 
-app.delete("/api/customer-accounts/transactions/:id", requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.delete("/api/customer-accounts/transactions/:id", requireAppPermission("customers.edit"), requireAuth, async (req, res) => {
   const txnId = param(req.params.id);
   const customerId = String(req.query.customer_id ?? "");
   const before = await query("select * from customer_account_transactions where id=$1", [txnId]);
@@ -2592,7 +2618,7 @@ app.delete("/api/customer-accounts/transactions/:id", requireAuth, requireRole("
   res.json({ ok: true });
 });
 
-app.patch("/api/customer-accounts/transactions/:id", requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.patch("/api/customer-accounts/transactions/:id", requireAppPermission("customers.edit"), requireAuth, async (req, res) => {
   const txnId = param(req.params.id);
   const parsed = customerTransactionUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid transaction update", issues: parsed.error.issues });
@@ -2638,7 +2664,7 @@ function ledgerActor(req: express.Request) {
   return { id: req.user?.id ?? null, name: session?.fullName || session?.username || req.user?.email || null };
 }
 
-app.get("/api/account-balances", requireAuth, requireRole("Master", "Helper", "Operator"), async (_req, res) => {
+app.get("/api/account-balances", requireAppPermission("customers.view"), requireAuth, async (_req, res) => {
   try {
     return res.json({ balances: await getBalances() });
   } catch (error) {
@@ -2646,7 +2672,7 @@ app.get("/api/account-balances", requireAuth, requireRole("Master", "Helper", "O
   }
 });
 
-app.get("/api/finance/customer-payments", requireAuth, requireRole("Master", "Helper", "Operator"), async (_req, res) => {
+app.get("/api/finance/customer-payments", requireAppPermission("customers.view"), requireAuth, async (_req, res) => {
   try {
     return res.json({ transactions: await getCustomerPaymentReceipts() });
   } catch (error) {
@@ -2654,7 +2680,7 @@ app.get("/api/finance/customer-payments", requireAuth, requireRole("Master", "He
   }
 });
 
-app.get("/api/account-ledger/:customerId", requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.get("/api/account-ledger/:customerId", requireAppPermission("customers.view"), requireAuth, async (req, res) => {
   const customerId = ledgerCustomerId.safeParse(param(req.params.customerId));
   if (!customerId.success) return res.status(400).json({ message: "معرّف العميل غير صالح" });
   const periodRaw = String(req.query.period_id ?? "");
@@ -2681,7 +2707,7 @@ const accountPaymentSchema = z.object({
   period_id: z.string().uuid().optional(),
 });
 
-app.post("/api/account-ledger/:customerId/payments", requireAppPermission("customers.edit"), requireAuth, requireRole("Master", "Helper", "Operator"), async (req, res) => {
+app.post("/api/account-ledger/:customerId/payments", requireAppPermission("customers.edit"), requireAuth, async (req, res) => {
   const customerId = ledgerCustomerId.safeParse(param(req.params.customerId));
   if (!customerId.success) return res.status(400).json({ message: "معرّف العميل غير صالح" });
   const parsed = accountPaymentSchema.safeParse(req.body);
@@ -2812,7 +2838,7 @@ app.get("/api/search/orders", requireAuth, async (req, res) => {
   const params = search ? [`%${search}%`] : [];
   const where = search ? "where o.order_number ilike $1 or o.customer_name_snapshot ilike $1 or o.customer_code_snapshot ilike $1 or o.phone_snapshot ilike $1 or o.source_party ilike $1 or i.product_name ilike $1" : "";
   const { rows } = await query(`select distinct o.* from orders o left join order_items i on i.order_id=o.id ${where} order by created_at desc`, params);
-  res.json({ orders: (await resolveOrderCreators(rows)).map((row) => stripFinancial(row, req.user!.role)) });
+  res.json({ orders: (await resolveOrderCreators(rows)).map((row) => stripFinancial(row, req)) });
 });
 
 app.get("/api/search", requireAuth, async (req, res) => {
@@ -2846,7 +2872,7 @@ app.get("/api/search", requireAuth, async (req, res) => {
   ]);
 
   res.json({
-    orders: (await resolveOrderCreators(orders.rows)).map((row) => stripFinancial(row, role)),
+    orders: (await resolveOrderCreators(orders.rows)).map((row) => stripFinancial(row, req)),
     ordersTotal: orderCount.rows[0]?.n ?? 0,
     customers: customers.rows,
     customersTotal: customerCount.rows[0]?.n ?? 0,
@@ -2910,41 +2936,26 @@ app.post("/api/monthly-periods", requireAuth, requireRole("Master", "Helper"), a
   res.status(201).json(rows[0]);
 });
 
-app.get("/api/expenses", requireAuth, requireRole("Master", "Helper"), async (_req, res) => {
+app.get("/api/expenses", requireAppPermission("expenses.view"), requireAuth, async (_req, res) => {
   const { rows } = await query("select * from expenses order by created_at desc");
   res.json({ expenses: rows });
 });
 
-app.post("/api/expenses", requireAppPermission("expenses.create"), requireAuth, requireRole("Master", "Helper"), async (req, res) => {
-  const parsed = z.object({ monthly_period_id: z.string().uuid(), type: z.string().min(1), quantity: z.coerce.number().min(0), price: z.coerce.number().min(0) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ message: "Invalid expense", issues: parsed.error.issues });
-  const { rows } = await query<{ id: string }>("insert into expenses (monthly_period_id, type, quantity, price, created_by) values ($1,$2,$3,$4,$5) returning id", [parsed.data.monthly_period_id, parsed.data.type, parsed.data.quantity, parsed.data.price, req.user!.id]);
-  await audit(req.user!, "EXPENSE_ADDED", "expenses", rows[0].id, undefined, parsed.data);
-  await tryNotify(() => financeChanged(`expense:${rows[0].id}`, "مصروف جديد", `تم تسجيل مصروف: ${parsed.data.type}`, rows[0].id));
-  res.status(201).json(rows[0]);
+app.post("/api/expenses", requireAppPermission("expenses.create"), (_req,res)=>{
+ res.status(410).json({code:'FINANCE_LEGACY_WRITE_RETIRED',message:'تم تحديث نظام الحركات المالية. افتح المصروفات والإيرادات لتسجيل الحركة وتأكيد حفظها.'});
 });
 
-app.get("/api/incomes", requireAuth, requireRole("Master", "Helper"), async (_req, res) => {
+app.get("/api/incomes", requireAppPermission("revenues.view"), requireAuth, async (_req, res) => {
   const { rows } = await query("select * from incomes order by created_at desc");
   res.json({ incomes: rows });
 });
 
-app.post("/api/incomes", requireAppPermission("revenues.create"), requireAuth, requireRole("Master", "Helper"), async (req, res) => {
-  const parsed = z.object({ monthly_period_id: z.string().uuid(), from_name: z.string().min(1), value: z.coerce.number().min(0), reason: z.string().optional().default("") }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ message: "Invalid income", issues: parsed.error.issues });
-  const { rows } = await query<{ id: string }>("insert into incomes (monthly_period_id, from_name, value, reason, created_by) values ($1,$2,$3,$4,$5) returning id", [parsed.data.monthly_period_id, parsed.data.from_name, parsed.data.value, parsed.data.reason, req.user!.id]);
-  await audit(req.user!, "INCOME_ADDED", "incomes", rows[0].id, undefined, parsed.data);
-  await tryNotify(() => financeChanged(`income:${rows[0].id}`, "إيراد جديد", `تم تسجيل إيراد من ${parsed.data.from_name}`, rows[0].id));
-  res.status(201).json(rows[0]);
+app.post("/api/incomes", requireAppPermission("revenues.create"), (_req,res)=>{
+ res.status(410).json({code:'FINANCE_LEGACY_WRITE_RETIRED',message:'تم تحديث نظام الحركات المالية. افتح المصروفات والإيرادات لتسجيل الحركة وتأكيد حفظها.'});
 });
 
-app.get("/api/reports/monthly-summary", requireAuth, requireRole("Master", "Helper"), async (_req, res) => {
-  const { rows } = await query(`select p.id, p.month, p.year,
-    coalesce(sum(e.total),0) as expenses,
-    coalesce((select sum(i.value) from incomes i where i.monthly_period_id=p.id),0) as incomes
-    from monthly_periods p left join expenses e on e.monthly_period_id=p.id
-    group by p.id order by p.year desc, p.month desc`);
-  res.json({ summary: rows.map((row) => ({ ...row, net: Number(row.incomes) - Number(row.expenses) })) });
+app.get("/api/reports/monthly-summary", requireAppPermission("reports.view"), (_req,res)=>{
+ res.status(410).json({code:'FINANCE_LEGACY_REPORT_RETIRED',message:'تم تحديث التقرير المالي. افتح التقارير لعرض الحركات المؤكدة.'});
 });
 
 app.get("/api/dashboard/summary", requireAuth, async (req, res) => {
@@ -2959,7 +2970,7 @@ app.get("/api/dashboard/summary", requireAuth, async (req, res) => {
     coalesce(sum(remaining),0) as total_unpaid_balance,
     count(*) filter (where delivery_date in (current_date, current_date + interval '1 day'))::int as today_tomorrow_deliveries
     from orders ${where}`);
-  res.json({ summary: stripFinancial(rows[0], req.user!.role) });
+  res.json({ summary: stripFinancial(rows[0], req) });
 });
 
 app.get("/api/dashboard/alerts", requireAuth, async (req, res) => {
@@ -2977,7 +2988,7 @@ app.get("/api/dashboard/alerts", requireAuth, async (req, res) => {
       if (diff === 1) result.push({ type: "DELIVERY_TOMORROW", order });
     }
     if (order.status === "READY") result.push({ type: "READY_NOT_MESSAGED", order });
-    if (Number(order.remaining) > 0 && canSeeFinancials(req.user!.role)) result.push({ type: "REMAINING_BALANCE", order });
+    if (Number(order.remaining) > 0 && financialAllowed(req)) result.push({ type: "REMAINING_BALANCE", order });
     if (now - new Date(order.updated_at).getTime() > 3 * 86400000 && !["DELIVERED", "CANCELLED"].includes(order.status)) result.push({ type: "STUCK_STAGE", order });
     return result;
   });
@@ -2991,13 +3002,24 @@ app.get("/api/audit", requireAuth, requireRole("Master"), async (_req, res) => {
 
 const financeTransactionBody = z.object({
   transaction_type: z.enum(["income", "expense", "إيراد", "مصروف"]),
-  date: z.string().refine(isAccountDate),
+  date: z.string().refine(value=>isAccountDate(value)&&Number(value.slice(0,4))>=2000&&Number(value.slice(0,4))<=2100),
   description: z.string().max(1000).default(""),
-  amount: z.coerce.number().positive().max(1_000_000_000).refine(n => Math.abs(n*100-Math.round(n*100)) < 1e-6),
+  amount: z.coerce.number().positive().max(1_000_000_000).refine(n => Number(n.toFixed(2))===n),
   expense_type: z.string().max(100).default(""),
   account_destination: z.string().trim().min(1).max(100),
   client_key: z.string().uuid(),
   supplier_id: z.string().uuid().optional(),
+  payment_source_id: z.string().uuid().optional(),
+  item_name: z.string().trim().max(150).optional(),
+  payment_method: z.string().trim().max(100).optional(),
+  from_name: z.string().trim().max(150).optional(),
+  backend_order_id: z.string().uuid().optional(),
+  quantity: z.coerce.number().int().positive().max(1_000_000_000).optional(),
+  unit_price: z.coerce.number().min(0).max(1_000_000_000).refine(n => Number(n.toFixed(2))===n).optional(),
+}).superRefine((row,ctx)=>{
+ if((row.quantity===undefined)!==(row.unit_price===undefined) ||
+   (row.quantity!==undefined && row.unit_price!==undefined && BigInt(row.quantity)*BigInt(Math.round(row.unit_price*100))!==BigInt(Math.round(row.amount*100))))
+  ctx.addIssue({code:'custom',message:'Quantity and unit price must equal the transaction amount',path:['amount']});
 });
 function normalizeTransactionType(value: string) { return value === "إيراد" || value === "income" ? "income" : "expense"; }
 
@@ -3028,6 +3050,54 @@ app.get("/api/finance/report", requireAppPermission("reports.view"), async (req,
  }catch{res.status(503).json({message:"تعذر تحميل التقرير المالي"});}
 });
 
+app.get('/api/finance/order-options',requireAppPermission('orders.view'),requireFinanceSession,async(req,res)=>{
+ const text=String(req.query.q??'').trim();if(!text||text.length>100)return res.json({orders:[]});
+ try{const result=await query('select id,order_number,customer_name_snapshot as customer_name from orders where order_number ilike $1 order by created_at desc limit 20',[text.replace(/[\\%_]/g,'\\$&')+'%']);res.json({orders:result.rows});}
+ catch{res.status(503).json({message:'تعذر تحميل أرقام الأوردرات'});}
+});
+app.get('/api/finance/periods',requireFinanceSession,async(_req,res)=>{
+ try {const result=await query(`select p.*,to_char(p.from_date,'YYYY-MM-DD') as from_date,to_char(p.to_date,'YYYY-MM-DD') as to_date,
+ coalesce(t.amount,0)::text as opening_balance from financial_periods p left join financial_period_transfers t on t.target_id=p.id order by p.from_date desc,p.kind limit 200`);res.json({periods:result.rows});}
+ catch {res.status(503).json({message:'تعذر تحميل الفترات المالية'});}
+});
+app.post('/api/finance/periods',requireFinanceSession,async(req,res)=>{
+ const session=loadAppSessionCookie(req)!;
+ if(!appSessionHasPermission(session,'expenses.create')||!appSessionHasPermission(session,'revenues.create'))return res.status(403).json({message:'تتطلب إدارة الفترات صلاحية إضافة المصروفات والإيرادات'});
+ const parsed=z.object({kind:z.enum(['week','month','quarter','year']),anchor:z.string().refine(value=>isAccountDate(value)&&Number(value.slice(0,4))>=2000&&Number(value.slice(0,4))<=2100)}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({message:'بيانات الفترة غير صحيحة'});
+ try {const period=await tx(client=>openFinancialPeriod((sql,params=[])=>client.query(sql,params),parsed.data.kind,parsed.data.anchor,session.email??session.username??''));res.status(201).json({period});}
+ catch {res.status(503).json({message:'تعذر تأكيد فتح الفترة'});}
+});
+app.post('/api/finance/periods/transfer',requireFinanceSession,async(req,res)=>{
+ const session=loadAppSessionCookie(req)!;
+ if(!appSessionHasPermission(session,'expenses.create')||!appSessionHasPermission(session,'revenues.create'))return res.status(403).json({message:'ليس لديك صلاحية ترحيل الصافي'});
+ const parsed=z.object({sourceId:z.string().uuid(),targetId:z.string().uuid()}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({message:'الفترات المحددة غير صحيحة'});
+ try {const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const transfer=await tx(client=>transferFinancialPeriod((sql,params=[])=>client.query(sql,params),parsed.data.sourceId,parsed.data.targetId,session.email??session.username??'',today,(from,to)=>financialRows(supabaseRest,from,to,undefined,(sql,params=[])=>client.query(sql,params))));
+ invalidateFinancialReads();res.status(201).json({transfer});}
+ catch(error){res.status((error as {status?:number}).status===409?409:503).json({message:(error as {status?:number}).status===409?(error as Error).message:'تعذر تأكيد ترحيل الصافي. أعد المحاولة بنفس الفترات'});}
+});
+app.get("/api/finance/payment-sources", requireFinanceSession, async (_req,res)=>{
+ try {res.json({sources:await supabaseRest("payment_sources?select=id,name&order=name.asc&limit=500")});}
+ catch {res.status(503).json({message:"تعذر تحميل مصادر الدفع المسجلة"});}
+});
+for(const [route,table] of [["suppliers","suppliers"],["payment-sources","payment_sources"]] as const){
+ app.post(`/api/finance/${route}`,requireFinanceSession,async(req,res)=>{
+  const session=loadAppSessionCookie(req)!;
+  if(!appSessionHasPermission(session,"expenses.create")&&!appSessionHasPermission(session,"revenues.create"))return res.status(403).json({message:"ليس لديك صلاحية الإضافة"});
+  const parsed=z.object({name:z.string().trim().min(1).max(table==='suppliers'?150:100)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({message:"الاسم غير صحيح"});
+  const name=parsed.data.name;const hex=crypto.createHash('sha256').update(`zunion-catalog:${table}:${name.toLowerCase()}`).digest('hex');
+  const id=`${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;
+  try{
+   const path=`${table}?select=id,name&id=eq.${id}`;let rows=await supabaseRest<Array<{id:string;name:string}>>(path);
+   if(!rows.length){try{rows=await supabaseRest(table,{method:'POST',body:JSON.stringify([{id,name}])});}catch{rows=await supabaseRest(path);}}
+   if(!rows[0]?.id)throw Error('Missing catalog persistence confirmation');
+   res.status(201).json({record:rows[0]});
+  }catch{res.status(503).json({message:"تعذر تأكيد الحفظ. احتفظ بالاسم وأعد المحاولة"});}
+ });
+}
 app.get("/api/finance/suppliers", requireFinanceSession, async (_req,res)=>{
  try {const suppliers=await supabaseRest<Array<{id:string;name:string}>>("suppliers?select=id,name&order=name.asc&limit=500");res.json({suppliers});}
  catch {res.status(503).json({code:"SUPPLIER_SOURCE_UNAVAILABLE",message:"تعذر الوصول إلى سجلات الموردين الحالية. لم يتم عرض أرصدة افتراضية."});}
@@ -3041,7 +3111,7 @@ app.get("/api/finance/suppliers/:supplierId/ledger", requireFinanceSession, asyn
   if(!suppliers.length)return res.status(404).json({message:"المورد غير موجود"});
   const summary=summarizeRows(await financialRows(supabaseRest,from,to,id.data),"",offset,100);
   const orderIds=[...new Set(summary.transactions.map(row=>row.order_id).filter((value):value is string=>typeof value==="string"&&z.string().uuid().safeParse(value).success))];
-  if(orderIds.length){const orders=await supabaseRest<Array<{id:string;order_number:string}>>(`orders?select=id,order_number&id=in.(${orderIds.join(",")})`);const numbers=new Map(orders.map(row=>[row.id,row.order_number]));for(const row of summary.transactions)if(row.order_id)row.detail_number=numbers.get(row.order_id)??row.detail_number;}
+  if(orderIds.length){const orders=await query<{id:string;order_number:string}>('select id,order_number from orders where id=any($1::uuid[])',[orderIds]);const numbers=new Map(orders.rows.map(row=>[row.id,row.order_number]));const missing=orderIds.filter(id=>!numbers.has(id));if(missing.length){const legacy=await supabaseRest<Array<{id:string;order_number:string}>>(`orders?select=id,order_number&id=in.(${missing.join(',')})`);for(const order of legacy)numbers.set(order.id,order.order_number);}for(const row of summary.transactions)if(row.order_id)row.detail_number=numbers.get(row.order_id)??row.detail_number;}
   res.json(summary);
  }catch {res.status(503).json({code:"SUPPLIER_SOURCE_UNAVAILABLE",message:"تعذر تحميل حركات المورد من السجلات الحالية"});}
 });
@@ -3065,7 +3135,9 @@ app.post("/api/finance/transactions", requireFinanceSession, async (req, res) =>
   if (!parsed.success) return res.status(400).json({ error: "بيانات المعاملة غير صحيحة." });
   const session = loadAppSessionCookie(req)!;
   const { client_key, ...fields } = parsed.data;
-  const transaction = { ...fields, ...(session.userId?{added_by:session.userId}:{}), amount: fields.amount.toFixed(2), transaction_type: normalizeTransactionType(fields.transaction_type) };
+  const transaction = { ...fields, ...(session.userId&&session.authSource!=='local'?{added_by:session.userId}:{}),
+   ...(session.userId?{actor_id:session.userId,actor_store:session.authSource==='local'?'backend':'supabase',actor_name:session.fullName||session.username||session.email||''}:{}),
+   amount: fields.amount.toFixed(2), transaction_type: normalizeTransactionType(fields.transaction_type) };
   const action = transaction.transaction_type === "income" ? "revenues.create" : "expenses.create";
   if (!appSessionHasPermission(session, action)) return res.status(403).json({error:"ليس لديك صلاحية إضافة هذه المعاملة"});
   // A stable account-scoped UUID gives retries and concurrent requests ONE primary
@@ -3074,8 +3146,22 @@ app.post("/api/finance/transactions", requireFinanceSession, async (req, res) =>
   const id = `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;
   const path = `transactions?id=eq.${id}&select=*`;
   try {
+    const persisted=await tx(async client=>{
+    const run=(sql:string,params:unknown[]=[])=>client.query(sql,params);
+    await lockFinancialPosting(run);
     let rows = await supabaseRest<Array<Record<string, unknown>>>(path);
     if (!rows.length) {
+      await assertFinancialDateOpen(run,transaction.date);
+      if(transaction.backend_order_id){
+       if(!appSessionHasPermission(session,'orders.view'))return res.status(403).json({error:'ليس لديك صلاحية ربط الأوردر'});
+       const order=await client.query('select id from orders where id=$1',[transaction.backend_order_id]);
+       if(!order.rows.length)return res.status(404).json({error:'الأوردر غير موجود'});
+      }
+      if(transaction.payment_source_id){
+       const sources=await supabaseRest<Array<{id:string;name:string}>>(`payment_sources?select=id,name&id=eq.${transaction.payment_source_id}&limit=1`);
+       if(!sources[0])return res.status(404).json({error:"مصدر الدفع غير موجود"});
+       if(sources[0].name!==transaction.account_destination)return res.status(400).json({error:"اسم مصدر الدفع لا يطابق الحساب المحدد"});
+      }
       if(transaction.supplier_id){
        const suppliers=await supabaseRest<Array<{id:string}>>(`suppliers?select=id&id=eq.${transaction.supplier_id}&limit=1`);
        if(!suppliers.length)return res.status(404).json({error:"المورد غير موجود"});
@@ -3088,14 +3174,19 @@ app.post("/api/finance/transactions", requireFinanceSession, async (req, res) =>
     }
     const row = rows[0];
     if (!row?.id) throw new Error("Missing persistence confirmation");
-    if (Object.entries(transaction).some(([key,value]) => key === "amount" ? Number(row[key]) !== Number(value) : String(row[key] ?? "") !== String(value))) {
+    if (Object.entries(transaction).some(([key,value]) => ["amount","quantity","unit_price"].includes(key) ? Number(row[key]) !== Number(value) : String(row[key] ?? "") !== String(value))) {
       return res.status(409).json({error:"مفتاح الحفظ مستخدم لمعاملة مختلفة. راجع المعاملة قبل إعادة المحاولة"});
     }
+    return row;
+    });
+    if(res.headersSent)return;
     invalidateFinancialReads();
     // Notifications cannot turn a committed transaction into a reported failure.
     await tryNotify(() => financeChanged(`transaction:${id}`, "معاملة مالية جديدة", "تم تسجيل معاملة مالية جديدة", id)).catch(()=>undefined);
-    return res.status(201).json({ transaction: row });
-  } catch {
+    return res.status(201).json({ transaction: persisted });
+  } catch(error) {
+    if(res.headersSent)return;
+    if((error as {status?:number}).status===409)return res.status(409).json({error:(error as Error).message});
     return res.status(503).json({error:"تعذر تأكيد حفظ المعاملة. احتفظ بالبيانات وأعد المحاولة بنفس الطلب"});
   }
 });
@@ -3116,7 +3207,7 @@ async function initialize() {
     console.error("Schema bootstrap failed; starting anyway.", error);
   }
   try {
-    await ensureSeededUsers({ forcePassword: false });
+    if(config.nodeEnv!=='production'&&!process.env.VERCEL)await ensureSeededUsers({ forcePassword: false });
   } catch (error) {
     console.error("User seeding failed; starting anyway.", error);
   }

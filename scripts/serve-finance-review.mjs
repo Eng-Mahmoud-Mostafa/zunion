@@ -46,6 +46,11 @@ const js = bundle.outputFiles.find((f) => f.path.endsWith(".js")).text,
   css = bundle.outputFiles.find((f) => f.path.endsWith(".css")).text;
 let unlocked = false,
   failSave = false;
+let loseResponse=false;
+const saveEvents=[];
+const reviewSources=[{id:'88888888-8888-4888-8888-888888888888',name:'مصدر اختبار محلي'}];
+const reviewSuppliers=[{id:'99999999-9999-4999-8999-999999999999',name:'مورد اختبار محلي'}];
+const reviewPeriods=[];
 const records = [
   {
     id: "local-1",
@@ -105,19 +110,21 @@ createServer(async (req, res) => {
     failSave = !failSave;
     return send({ failSave });
   }
+  if(url.pathname==='/__test/lose-response'){loseResponse=true;return send({ok:true});}
+  if(url.pathname==='/__test/save-state')return send({records:records.length,events:saveEvents});
   if (url.pathname.startsWith("/api/") && !unlocked)
     return send({ message: "كلمة مرور الصيانة" }, 423);
   if (url.pathname === "/api/finance/years")
     return send({ years: [2026, 2025] });
-  if (url.pathname === "/api/finance/suppliers")
-    return send({
-      suppliers: [
-        {
-          id: "99999999-9999-4999-8999-999999999999",
-          name: "مورد اختبار محلي",
-        },
-      ],
-    });
+  if(['/api/finance/suppliers','/api/finance/payment-sources'].includes(url.pathname)){
+    const suppliers=url.pathname.endsWith('/suppliers');const list=suppliers?reviewSuppliers:reviewSources;
+    if(req.method==='POST'){let body='';for await(const chunk of req)body+=chunk;const {name}=JSON.parse(body);const record={id:crypto.randomUUID(),name};list.push(record);return send({record},201);}
+    return send(suppliers?{suppliers:list}:{sources:list});
+  }
+  if(url.pathname==='/api/finance/periods'){
+    if(req.method==='POST'){let body='';for await(const chunk of req)body+=chunk;const {kind,anchor}=JSON.parse(body);const from_date=anchor.slice(0,7)+'-01';const date=new Date(from_date+'T00:00:00Z');date.setUTCMonth(date.getUTCMonth()+1);let record=reviewPeriods.find(p=>p.kind===kind&&p.from_date===from_date);if(!record){record={id:crypto.randomUUID(),kind,from_date,to_date:date.toISOString().slice(0,10),opening_balance:'0.00',closing_balance:null,closed_at:null};reviewPeriods.push(record);}return send({period:record},201);}
+    return send({periods:reviewPeriods});
+  }
   if (url.pathname.startsWith("/api/finance/suppliers/")) {
     const filtered=records.filter(r=>r.supplier_id===url.pathname.split("/")[4]&&r.date>=url.searchParams.get("from")&&r.date<url.searchParams.get("to"));
     const income=filtered.filter(r=>["income","إيراد"].includes(r.transaction_type)).reduce((sum,r)=>sum+Math.round(Number(r.amount)*100),0)/100;
@@ -132,10 +139,13 @@ createServer(async (req, res) => {
         return send({ error: "تعذر تأكيد حفظ المعاملة — اختبار محلي" }, 503);
       const data = JSON.parse(body);
       let row = records.find((r) => r.client_key === data.client_key);
+      if(row&&Object.entries(data).some(([key,value])=>String(row[key]??'')!==String(value))){saveEvents.push({key:data.client_key,amount:data.amount,status:409});return send({error:'مرجع الحفظ مستخدم لحركة مختلفة — اختبار محلي'},409);}
       if (!row) {
-        row = { ...data, id: crypto.randomUUID() };
+        row = { ...data, id: crypto.randomUUID(),receipt_number:'LOCAL-'+String(records.length+1) };
         records.push(row);
+        if(loseResponse){loseResponse=false;saveEvents.push({key:data.client_key,amount:data.amount,status:503});return send({error:'انقطع الرد بعد الحفظ — اختبار محلي'},503);}
       }
+      saveEvents.push({key:data.client_key,amount:data.amount,status:201});
       return send({ transaction: row }, 201);
     }
     const rows = records.filter(
@@ -155,9 +165,7 @@ createServer(async (req, res) => {
       expenseTotal: expense,
       netTotal: income - expense,
       total: rows.length,
-      sources: rows.length
-        ? [{ name: "مصدر محلي", net: String(income - expense) }]
-        : [],
+      sources:[...new Set(rows.map(row=>row.account_destination).filter(Boolean))].map(name=>({name,net:String(rows.filter(row=>row.account_destination===name).reduce((sum,row)=>sum+(["income","إيراد"].includes(row.transaction_type)?1:-1)*Math.round(Number(row.amount)*100),0)/100)})),
     });
   }
   if (url.pathname.startsWith("/api/finance/customer-ledger/"))

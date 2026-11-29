@@ -43,6 +43,8 @@ export default function FinancialWorkspaces({
   const [status, setStatus] = useState<Status | null>(null),
     [years, setYears] = useState<number[]>([]),
     [year, setYear] = useState<number | null>(null);
+  const [periodRevision,setPeriodRevision]=useState(0);
+  useEffect(()=>{const refresh=()=>setPeriodRevision(value=>value+1);window.addEventListener('finance-period-changed',refresh);return()=>window.removeEventListener('finance-period-changed',refresh);},[]);
   const [windows, setWindows] = useState<Workspace[]>([]),
     [password, setPassword] = useState(""),
     [error, setError] = useState("");
@@ -130,7 +132,7 @@ export default function FinancialWorkspaces({
         if (!abort.signal.aborted) setError(err.message);
       });
     return () => abort.abort();
-  }, [unlocked]);
+  }, [unlocked,periodRevision]);
   async function unlock(event: React.FormEvent) {
     event.preventDefault();
     if (busyRef.current) return;

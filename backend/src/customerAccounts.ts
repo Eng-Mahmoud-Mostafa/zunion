@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { query, tx } from "./db.js";
 import { assertRowPeriodOpen, ensureActivePeriodId, periodError } from "./periodStore.js";
+import { lockFinancialPosting, assertFinancialDateOpen } from './financialPeriods.js';
 
 export async function ensureCustomerAccount(customerId: string, client?: PoolClient): Promise<string> {
   const sql = `insert into customer_accounts (customer_id) values ($1)
@@ -298,6 +299,7 @@ export async function createTransaction(input: {
   expectedPeriodId?: string | null;
 }): Promise<CustomerTransactionRow> {
   return tx(async (client) => {
+    await lockFinancialPosting((sql,params=[])=>client.query(sql,params));
     // Serialise with "open a new accounting period" for this customer, then stamp the row with
     // the period that is active right now (never a closed one).
     await client.query("select id from customers where id=$1 for update", [input.customerId]);
@@ -316,6 +318,7 @@ export async function createTransaction(input: {
       }
       return existing;
     }
+    await assertFinancialDateOpen((sql,params=[])=>client.query(sql,params),input.txnDate);
     const run = (sql: string, params: unknown[] = []) => client.query(sql, params) as Promise<{ rows: any[]; rowCount: number | null }>;
     const activePeriodId = await ensureActivePeriodId(run, input.customerId);
     if (input.expectedPeriodId && input.expectedPeriodId !== activePeriodId) {
@@ -378,12 +381,18 @@ export async function updateTransaction(
     credit?: number;
   },
 ): Promise<CustomerTransactionRow | null> {
-  const { rows: existingRows } = await query<CustomerTransactionRow>(
-    "select * from customer_account_transactions where id=$1 and customer_id=$2",
+  return tx(async client=>{
+  const query=client.query.bind(client);
+  await lockFinancialPosting(query);
+  await query('select id from customers where id=$1 for update',[customerId]);
+  const { rows: existingRows } = await query<CustomerTransactionRow & {finance_date:string}>(
+    "select *,to_char(txn_date,'YYYY-MM-DD') as finance_date from customer_account_transactions where id=$1 and customer_id=$2 for update",
     [txnId, customerId],
   );
   const existing = existingRows[0];
   if (!existing) return null;
+  await assertFinancialDateOpen(query,existing.finance_date);
+  if(fields.txnDate)await assertFinancialDateOpen(query,fields.txnDate);
   if (existing.entry_type !== "charge" && existing.entry_type !== "payment") throw periodError("هذه حركة نظامية (ترحيل رصيد) ولا يمكن تعديلها", "ZUNION_PERIOD_CLOSED", 409);
   await assertRowPeriodOpen((sql, params = []) => query(sql, params) as any, customerId, (existing as { period_id?: string | null }).period_id ?? null);
 
@@ -417,13 +426,19 @@ export async function updateTransaction(
     [fields.txnDate ?? null, fields.description ?? null, fields.logo ?? null, quantity, price, debit, credit, txnId, customerId],
   );
   return rows[0] ?? null;
+  });
 }
 
 export async function deleteTransaction(txnId: string, customerId: string): Promise<boolean> {
-  const { rows: found } = await query<{ period_id: string | null; entry_type: string }>(
-    "select period_id, entry_type from customer_account_transactions where id=$1 and customer_id=$2",
+  return tx(async client=>{
+  const query=client.query.bind(client);
+  await lockFinancialPosting(query);
+  await query('select id from customers where id=$1 for update',[customerId]);
+  const { rows: found } = await query<{ period_id: string | null; entry_type: string;finance_date:string }>(
+    "select period_id, entry_type,to_char(txn_date,'YYYY-MM-DD') as finance_date from customer_account_transactions where id=$1 and customer_id=$2 for update",
     [txnId, customerId],
   );
+  if(found[0])await assertFinancialDateOpen(query,found[0].finance_date);
   if (found[0] && found[0].entry_type !== "charge" && found[0].entry_type !== "payment") throw periodError("هذه حركة نظامية (ترحيل رصيد) ولا يمكن حذفها", "ZUNION_PERIOD_CLOSED", 409);
   if (found[0]) await assertRowPeriodOpen((sql, params = []) => query(sql, params) as any, customerId, found[0].period_id ?? null);
   const { rowCount } = await query(
@@ -431,4 +446,5 @@ export async function deleteTransaction(txnId: string, customerId: string): Prom
     [txnId, customerId],
   );
   return (rowCount ?? 0) > 0;
+  });
 }

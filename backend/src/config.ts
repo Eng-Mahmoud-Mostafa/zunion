@@ -17,7 +17,7 @@ export const config = {
   supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY,
   cookieSecret: process.env.COOKIE_SECRET ?? "dev-change-me",
   uploadDir: process.env.UPLOAD_DIR ?? (process.env.VERCEL ? "/tmp/uploads" : "uploads"),
-  otpDevMode: process.env.OTP_DEV_MODE === "true",
+  otpDevMode: process.env.OTP_DEV_MODE === "true" && process.env.NODE_ENV !== "production" && !process.env.VERCEL,
   resend: {
     apiKey: resendApiKey,
     from: process.env.RESEND_FROM ?? `Zunion <${resendFromEmail}>`,
@@ -26,7 +26,7 @@ export const config = {
   },
 };
 
-if (config.nodeEnv === "production" && (!process.env.COOKIE_SECRET || config.cookieSecret === "dev-change-me")) {
+if ((config.nodeEnv === "production" || Boolean(process.env.VERCEL)) && (!process.env.COOKIE_SECRET || config.cookieSecret === "dev-change-me")) {
   throw new Error("A protected COOKIE_SECRET is required for production authentication");
 }
 

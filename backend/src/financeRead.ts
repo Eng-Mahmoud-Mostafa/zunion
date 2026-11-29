@@ -59,6 +59,7 @@ export async function financialRows(
   from: string,
   to: string,
   supplierId?: string,
+  sqlRunner: typeof query = query,
 ) {
   const original: Row[] = [];
   // Fetch only the requested period. REST's default 1000-row cap must never
@@ -73,7 +74,7 @@ export async function financialRows(
   }
   const { rows: payments } = supplierId
     ? { rows: [] }
-    : await query(
+    : await sqlRunner(
         `select 'customer-payment:'||t.id::text as id,'income' as transaction_type,
  to_char(t.txn_date,'YYYY-MM-DD') as date,t.description,t.credit::text as amount,'دفعة عميل' as expense_type,
  ''::text as account_destination,
@@ -83,7 +84,7 @@ export async function financialRows(
  order by t.txn_date,t.id`,
         [from, to],
       );
-  return [...original, ...payments];
+  return [...original.map(row=>({...row,order_id:row.backend_order_id??row.order_id})), ...payments];
 }
 
 const negate = (value: unknown) =>
@@ -145,6 +146,11 @@ export async function availableYears(rest: Rest) {
     "select distinct year from monthly_periods union select distinct extract(year from txn_date)::int as year from customer_account_transactions",
   );
   for (const row of rows) if (row.year) years.add(Number(row.year));
+  const periodSchema=await query("select to_regclass('public.financial_periods') is not null as ready");
+  if(periodSchema.rows[0]?.ready){
+    const opened=await query('select distinct extract(year from from_date)::int as year from financial_periods');
+    for(const row of opened.rows)if(row.year)years.add(Number(row.year));
+  }
   // Two indexed boundary reads establish the historical range without loading history.
   for (const direction of ["asc", "desc"]) {
     const rows = await rest<Row[]>(

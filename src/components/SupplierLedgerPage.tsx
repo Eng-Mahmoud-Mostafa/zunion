@@ -7,6 +7,8 @@ import {
 } from "./FinanceReferenceDashboard";
 import { createTransaction } from "../services/statsService";
 import { formatMoney } from "../utils/formatters";
+import FinanceCatalogAdd from './FinanceCatalogAdd';
+import FinancialOrderPicker,{type FinancialOrderOption} from './FinancialOrderPicker';
 
 type Supplier = { id: string; name: string };
 type Ledger = {
@@ -64,6 +66,7 @@ export default function SupplierLedgerPage({
     [saving, setSaving] = useState(false);
   const lock = useRef(false),
     request = useRef<{ payload: string; key: string } | null>(null);
+  const [linkedOrder,setLinkedOrder]=useState<FinancialOrderOption|null>(null);
   useEffect(() => {
     const controller = new AbortController();
     supplierApi<{ suppliers: Supplier[] }>("/api/finance/suppliers", {
@@ -130,15 +133,17 @@ export default function SupplierLedgerPage({
         expense_type: kind === "income" ? "إيراد مورد" : "مصروف مورد",
         account_destination: account,
         supplier_id: supplier,
+        ...(linkedOrder?{backend_order_id:linkedOrder.id}:{}),
       };
       const payload = JSON.stringify(input);
-      if (request.current?.payload !== payload)
+      if (!request.current)
         request.current = { payload, key: crypto.randomUUID() };
       await createTransaction({ ...input, client_key: request.current.key });
       request.current = null;
       setKind(null);
       setAmount("");
       setDescription("");
+      setLinkedOrder(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر تأكيد الحفظ");
     } finally {
@@ -197,6 +202,7 @@ export default function SupplierLedgerPage({
     <div className="fr-supplier" dir="rtl">
       <h2 className="fr-page-title">يومية المورد</h2>
       <div className="fr-ledger-controls">
+        {(permissions.includes('expenses.create')||permissions.includes('revenues.create'))&&<FinanceCatalogAdd kind="suppliers" onSaved={record=>{setSuppliers(previous=>previous.some(x=>x.id===record.id)?previous:[...previous,record]);setSupplier(record.id);setOffset(0);}} />}
         <label>
           اختر المورد
           <select
@@ -325,6 +331,7 @@ export default function SupplierLedgerPage({
                 onChange={(e) => setAccount(e.target.value)}
               />
             </label>
+            {permissions.includes('orders.view')&&<FinancialOrderPicker value={linkedOrder} onChange={setLinkedOrder} />}
             <button type="submit" className="fr-primary">
               {saving ? "جارٍ الحفظ..." : "حفظ المعاملة"}
             </button>

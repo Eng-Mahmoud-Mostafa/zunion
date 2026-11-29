@@ -26,6 +26,9 @@ let failDatabase = false,
   loseInsertResponse = false,
   failSupplierSource = false;
 const rows = new Map();
+const sourceCatalog=new Map();
+const supplierCatalog=new Map();
+let shadowTokenVersion=0;
 const profile = {
   email: "finance@test.invalid",
   username: "finance",
@@ -51,6 +54,7 @@ const pgRole = {
   status: "active",
   permissions: ["dailyAccounts.view", "expenses.create"],
 };
+const localProfile={...profile,id:'77777777-7777-4777-8777-777777777777',email:'local-only@test.invalid',username:'local-only'};
 const originalFetch = globalThis.fetch;
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -84,11 +88,18 @@ globalThis.fetch = async (input, init = {}) => {
     if (failSupplierSource)
       return json({ message: "missing supplier source" }, 503);
     const id = "99999999-9999-4999-8999-999999999999";
+    if(init.method==='POST'){const record=JSON.parse(init.body)[0];supplierCatalog.set(record.id,record);return json([record]);}
+    const requested=u.searchParams.get('id')?.slice(3);
+    if(requested&&supplierCatalog.has(requested))return json([supplierCatalog.get(requested)]);
     return json(
       !u.searchParams.has("id") || u.searchParams.get("id") === "eq." + id
         ? [{ id, name: "Isolated supplier" }]
         : [],
     );
+  }
+  if(table==='payment_sources'){
+    if(init.method==='POST'){const record=JSON.parse(init.body)[0];sourceCatalog.set(record.id,record);return json([record]);}
+    const id=u.searchParams.get('id')?.slice(3);return json(id?(sourceCatalog.has(id)?[sourceCatalog.get(id)]:[]):[...sourceCatalog.values()]);
   }
   if (table === "transactions") {
     if (failTransactions)
@@ -128,6 +139,8 @@ globalThis.fetch = async (input, init = {}) => {
 };
 globalThis.__financeQuery = async (sql, params = []) => {
   if (failDatabase) throw Error("injected database outage");
+  if(sql.includes('insert into users (email, role, username, full_name)'))return {rows:[{id:localProfile.id,email:params[0],role:params[1],token_version:shadowTokenVersion}],rowCount:1};
+  if(sql.includes('from users where id=$1 and email=$2 and password_hash'))return {rows:params[0]===localProfile.id&&params[1]===localProfile.email?[localProfile]:[],rowCount:1};
   if (
     sql.includes("select name, permissions from roles where status = 'active'")
   )
@@ -150,11 +163,11 @@ globalThis.__financeTx = (fn) =>
   );
 let source = readFileSync("backend/src/server.ts", "utf8").replace(
   "void start();",
-  "export {app,signAppSession,makeSession,decimalSum,summarizeRows,financeRange};",
+  "export {app,signAppSession,makeSession,decimalSum,summarizeRows,financeRange,requireAuth,stripFinancial};",
 );
 assert.ok(
   source.includes(
-    "export {app,signAppSession,makeSession,decimalSum,summarizeRows,financeRange};",
+    "export {app,signAppSession,makeSession,decimalSum,summarizeRows,financeRange,requireAuth,stripFinancial};",
   ),
 );
 const bundle = await build({
@@ -206,7 +219,13 @@ try {
     decimalSum,
     summarizeRows,
     financeRange,
+    requireAuth,
+    stripFinancial,
   } = require(testFile);
+  app.get('/api/isolated-shadow-check',requireAuth,(_req,res)=>res.json({ok:true}));
+  const financialRow={id:'isolated-order',total:99,price:12,total_unpaid_balance:50};
+  assert.deepEqual(stripFinancial(financialRow,{authorizedSession:{role:'Helper',permissions:[]}}),{id:'isolated-order'},'financial masking follows effective permissions rather than a privileged role label');
+  assert.equal(stripFinancial(financialRow,{authorizedSession:{role:'Custom',permissions:['dailyAccounts.view']}}).total,99,'a configured financial capability works for a custom role');
   assert.equal(decimalSum(["0.1", "0.2"]), "0.30");
   const summary = summarizeRows([
     {
@@ -239,7 +258,7 @@ try {
   assert.throws(() => financeRange("2026-02-30", "2026-03-01"));
   assert.throws(() => financeRange("2025-01-01", "2026-12-01"));
   await db.exec(
-    `create table customers(id uuid primary key,name text);create table customer_account_transactions(id uuid primary key,customer_id uuid,txn_date date,entry_type text,description text,credit numeric,order_id uuid,created_at timestamptz);create table monthly_periods(year int,month int);`,
+    `create table customers(id uuid primary key,name text);create table customer_account_transactions(id uuid primary key,customer_id uuid,txn_date date,entry_type text,description text,credit numeric,order_id uuid,created_at timestamptz);create table monthly_periods(year int,month int);create table orders(id uuid primary key,order_number text,customer_name_snapshot text,created_at timestamptz default now());insert into orders(id,order_number,customer_name_snapshot) values('66666666-6666-4666-8666-666666666666','00047','Isolated customer');`,
   );
   server = app.listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
@@ -477,6 +496,8 @@ try {
     "rate limit also blocks correct guesses after limit",
   );
   process.env.FINANCE_MAINTENANCE_ENABLED = "false";
+  assert.equal((await request('/api/expenses',{})).status,410,'retired expense writer cannot create an untracked second cash ledger');
+  assert.equal((await request('/api/incomes',{})).status,410,'retired income writer cannot bypass confirmed idempotent transaction posting');
   r = await request("/api/finance/maintenance");
   assert.equal((await r.json()).unlocked, true);
   assert.equal(
@@ -536,9 +557,62 @@ try {
   assert.equal((await request("/api/finance/suppliers")).status, 503);
   failSupplierSource = false;
   rows.delete(supplierRow.id);
+  assert.equal((await request('/api/finance/payment-sources',{name:'Isolated source'},'')).status,401);
+  profile.permission_overrides.deny=['expenses.create','revenues.create'];
+  assert.equal((await request('/api/finance/payment-sources',{name:'Isolated source'})).status,403);
+  profile.permission_overrides.deny=[];
+  const catalogResponse=await request('/api/finance/payment-sources',{name:'Isolated source'});
+  assert.equal(catalogResponse.status,201);
+  const source=(await catalogResponse.json()).record;
+  assert.equal((await request('/api/finance/payment-sources',{name:'Isolated source'})).status,201);
+  assert.equal(sourceCatalog.size,1,'catalog retry does not create duplicate accounts');
+  const detailed={...input,client_key:crypto.randomUUID(),amount:25.50,quantity:3,unit_price:8.50,item_name:'Isolated item',from_name:'Isolated payer',payment_source_id:source.id,account_destination:source.name};
+  const detailedResponse=await request(endpoint,detailed);assert.equal(detailedResponse.status,201);
+  const detailedRow=(await detailedResponse.json()).transaction;assert.equal(detailedRow.quantity,3);
+  assert.equal((await request(endpoint,detailed)).status,201,'metadata retry confirms same persisted record');
+  assert.equal((await request(endpoint,{...detailed,client_key:crypto.randomUUID(),amount:25.51})).status,400,'incorrect item total rejected');
+  assert.equal((await request(endpoint,{...detailed,client_key:crypto.randomUUID(),account_destination:'Different source'})).status,400,'source identity mismatch rejected');
+  assert.equal((await request('/api/finance/suppliers',{name:'Isolated new supplier'})).status,201);
+  rows.delete(detailedRow.id);
+  const linkedInput={...supplierPayment,client_key:crypto.randomUUID(),backend_order_id:'66666666-6666-4666-8666-666666666666'};
+  assert.equal((await request(endpoint,linkedInput)).status,403,'order linking preserves orders.view restriction');
+  role.permissions.push('orders.view');
+  const linkedResponse=await request(endpoint,linkedInput);assert.equal(linkedResponse.status,201);const linkedRow=(await linkedResponse.json()).transaction;
+  const linkedLedger=await (await request(`/api/finance/suppliers/${supplierId}/ledger?from=2026-11-01&to=2026-12-01`)).json();
+  assert.equal(linkedLedger.transactions[0].order_id,linkedInput.backend_order_id);assert.equal(linkedLedger.transactions[0].detail_number,'00047');
+  assert.equal((await (await request('/api/finance/order-options?q=000')).json()).orders[0].id,linkedInput.backend_order_id);
+  assert.equal((await request(endpoint,{...linkedInput,client_key:crypto.randomUUID(),backend_order_id:crypto.randomUUID()})).status,404,'missing order cannot be persisted as a link');
+  rows.delete(linkedRow.id);role.permissions=role.permissions.filter(key=>key!=='orders.view');
+  await db.exec(readFileSync('backend/src/financialPeriods.ts','utf8').match(/export const FINANCIAL_PERIOD_DDL=`([\s\S]*?)`;/)[1]);
+  assert.equal((await request('/api/finance/periods',{kind:'month',anchor:'2026-09-01'},'')).status,401);
+  profile.permission_overrides.deny=['revenues.create'];
+  assert.equal((await request('/api/finance/periods',{kind:'month',anchor:'2026-09-01'})).status,403);
+  profile.permission_overrides.deny=[];
+  const september=(await (await request('/api/finance/periods',{kind:'month',anchor:'2026-09-01'})).json()).period;
+  const october=(await (await request('/api/finance/periods',{kind:'month',anchor:'2026-10-01'})).json()).period;
+  const oldInput={...input,date:'2026-09-12',client_key:crypto.randomUUID()};
+  const oldPosting=await request(endpoint,oldInput);assert.equal(oldPosting.status,201);
+  const oldRow=(await oldPosting.json()).transaction;
+  const carried=await request('/api/finance/periods/transfer',{sourceId:september.id,targetId:october.id});
+  assert.equal(carried.status,201,await carried.clone().text());
+  assert.equal(Number((await carried.json()).transfer.amount),-0.30);
+  assert.equal((await request(endpoint,oldInput)).status,201,'confirmed retry survives global closure');
+  assert.equal((await request(endpoint,{...oldInput,client_key:crypto.randomUUID()})).status,409,'new backdated posting cannot change closed global period');
+  rows.delete(oldRow.id);
+  const localSession=(await makeSession({...localProfile,source:'local'})).session;
+  const localCookie='zunion_app_session='+signAppSession(localSession);
+  assert.equal((await request('/api/finance/suppliers',undefined,localCookie)).status,200,'existing local principal uses the same configured role authority');
+  const localWrite=await request(endpoint,{...input,client_key:crypto.randomUUID()},localCookie);assert.equal(localWrite.status,201);
+  const localRow=(await localWrite.json()).transaction;assert.equal(localRow.actor_store,'backend');assert.equal(localRow.actor_id,localProfile.id);assert.equal(localRow.added_by,undefined,'never use a backend user ID in the Supabase profile foreign key');rows.delete(localRow.id);
+  localProfile.is_active=false;assert.equal((await request('/api/finance/suppliers',undefined,localCookie)).status,401,'local account deactivation revokes an existing session');localProfile.is_active=true;
+  const forgedLocal='zunion_app_session='+signAppSession({...localSession,userId:crypto.randomUUID()});assert.equal((await request('/api/finance/suppliers',undefined,forgedLocal)).status,401,'a local principal must match its immutable stored identity');
+  shadowTokenVersion=999;
+  assert.equal((await request('/api/isolated-shadow-check')).status,200,'a separate backend shadow generation cannot invalidate a freshly checked Supabase principal');
+  assert.equal((await request('/api/isolated-shadow-check',undefined,localCookie)).status,401,'backend credential generations still revoke backend-authenticated sessions');
+  shadowTokenVersion=0;
   // Actual PostgreSQL ACL behavior and preservation/rollback, using the checked-in migration.
   await db.exec(
-    `create table transactions(id integer primary key,amount numeric,date date);insert into transactions(id,amount) values(1,17.25);alter table transactions enable row level security;create policy public_finance on transactions for select to anon using(true);grant usage on schema public to anon,authenticated;grant select on transactions to anon;grant select(amount) on transactions to authenticated;`,
+    `create table transactions(id integer primary key,amount numeric,date date);insert into transactions(id,amount) values(1,17.25);alter table transactions enable row level security;create policy "anon read transactions" on transactions for select to anon using(true);grant usage on schema public to anon,authenticated;grant select on transactions to anon;grant select(amount) on transactions to authenticated;`,
   );
   await db.exec(
     readFileSync(

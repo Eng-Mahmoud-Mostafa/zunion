@@ -5,12 +5,35 @@
 begin;
 set local lock_timeout = '5s';
 create schema if not exists zunion_security;
-revoke all on schema zunion_security from public;
+do $$ begin
+ if exists(select 1 from pg_namespace n cross join lateral aclexplode(n.nspacl) a where n.nspname='zunion_security' and a.grantee=0) then
+  revoke all on schema zunion_security from public;
+ end if;
+end $$;
 create table if not exists zunion_security.finance_grants_20261128 (
   relation_name text primary key, rls_enabled boolean not null, restore_sql text not null
 );
-revoke all on zunion_security.finance_grants_20261128 from public;
+do $$ begin
+ if exists(select 1 from pg_class c cross join lateral aclexplode(c.relacl) a where c.oid='zunion_security.finance_grants_20261128'::regclass and a.grantee=0) then
+  revoke all on zunion_security.finance_grants_20261128 from public;
+ end if;
+end $$;
 alter table zunion_security.finance_grants_20261128 enable row level security;
+create table if not exists zunion_security.finance_policies_20261128 (
+ relation_name text not null,policy_name text not null,restore_sql text not null,primary key(relation_name,policy_name)
+);
+alter table zunion_security.finance_policies_20261128 enable row level security;
+-- Remove the two audited blanket anonymous policies as well as their grants.
+-- Preserve their exact definitions for a reviewed rollback, never overwrite them.
+do $$ declare p record; role_list text; begin
+ for p in select * from pg_policies where schemaname='public' and cmd='SELECT' and
+ ((tablename='transactions' and policyname='anon read transactions') or (tablename='orders' and policyname='anon read orders')) loop
+  select string_agg(case when r='public' then 'PUBLIC' else quote_ident(r) end,',') into role_list from unnest(p.roles) r;
+  insert into zunion_security.finance_policies_20261128(relation_name,policy_name,restore_sql)
+   values(p.tablename,p.policyname,format('CREATE POLICY %I ON public.%I AS %s FOR SELECT TO %s USING (%s)',p.policyname,p.tablename,p.permissive,role_list,p.qual)) on conflict do nothing;
+  execute format('DROP POLICY %I ON public.%I',p.policyname,p.tablename);
+ end loop;
+end $$;
 do $migration$
 declare t record; g record; restore text; role_name text; column_names text;
 begin
@@ -19,7 +42,8 @@ begin
   'transactions','orders','order_items','customers','customer_accounts','customer_account_transactions',
   'customer_account_periods','customer_account_transfers','monthly_periods','expenses','incomes',
   'users','users_profile','roles','company_settings','app_settings','suppliers','payment_sources',
-  'finance_maintenance_state','finance_maintenance_unlocks','finance_maintenance_attempts')
+  'finance_maintenance_state','finance_maintenance_unlocks','finance_maintenance_attempts',
+  'financial_periods','financial_period_transfers')
  loop
   restore := '';
   for g in select a.*,case when a.grantee=0 then 'PUBLIC' else quote_ident(pg_get_userbyid(a.grantee)) end as grantee_name
@@ -37,8 +61,11 @@ begin
   insert into zunion_security.finance_grants_20261128 values(t.relname,t.relrowsecurity,restore) on conflict do nothing;
   select string_agg(quote_ident(attname),',') into column_names from pg_attribute where attrelid=t.oid and attnum>0 and not attisdropped;
   foreach role_name in array array['PUBLIC','anon','authenticated'] loop
-   if role_name='PUBLIC' or exists(select 1 from pg_roles where rolname=role_name) then
+   -- Skip only absent grants: required revocations must still succeed.
+   if exists(select 1 from pg_class c cross join lateral aclexplode(c.relacl) a where c.oid=t.oid and (case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end)=role_name) then
     execute format('REVOKE ALL ON public.%I FROM %s',t.relname,case when role_name='PUBLIC' then role_name else quote_ident(role_name) end);
+   end if;
+   if exists(select 1 from pg_attribute a cross join lateral aclexplode(a.attacl) x where a.attrelid=t.oid and (case when x.grantee=0 then 'PUBLIC' else pg_get_userbyid(x.grantee) end)=role_name) then
     execute format('REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) ON public.%I FROM %s',column_names,column_names,column_names,column_names,t.relname,case when role_name='PUBLIC' then role_name else quote_ident(role_name) end);
    end if;
   end loop;

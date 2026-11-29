@@ -62,6 +62,8 @@ export type DbTransaction = {
 };
 
 export type DashboardStats = {
+  financialAvailable?: boolean;
+  financialError?: string;
   incomeTotal: number;
   expenseTotal: number;
   netTotal: number;
@@ -247,13 +249,16 @@ export async function getLatestRevenues(limit = 5) {
   }
 }
 
-export async function getDashboardStats(): Promise<DashboardStats> {
+export async function getDashboardStats(includeFinance=true): Promise<DashboardStats> {
   try {
     const now = new Date();
-    const [orders, finance, allOrders] = await Promise.all([queryOrders(5), getMonthlyFinancialStats(now.getMonth()+1,now.getFullYear()), queryOrders()]);
-    const transactions=finance.transactions;
-    const {incomeTotal,expenseTotal,netTotal}=finance;
+    const [allOrders, financial] = await Promise.all([queryOrders(),includeFinance?getMonthlyFinancialStats(now.getMonth()+1,now.getFullYear()).then(stats=>({stats,error:''})).catch(error=>({stats:null,error:error instanceof Error?error.message:'تعذر تحميل البيانات المالية'})):Promise.resolve({stats:null,error:''})]);
+    const orders=allOrders.slice(0,5),finance=financial.stats;
+    const transactions=finance?.transactions??[];
+    const incomeTotal=finance?.incomeTotal??0,expenseTotal=finance?.expenseTotal??0,netTotal=finance?.netTotal??0;
     return {
+      financialAvailable:finance!==null,
+      financialError:financial.error,
       incomeTotal,
       expenseTotal,
       netTotal,
@@ -267,7 +272,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     };
   } catch (error) {
     warnSupabaseRead("getDashboardStats", error);
-    return emptyDashboardStats();
+    throw error;
   }
 }
 
@@ -293,9 +298,17 @@ export async function createTransaction(input: {
   added_by?: string;
   client_key: string;
   supplier_id?: string;
+  payment_source_id?: string;
+  item_name?: string;
+  quantity?: number;
+  unit_price?: number;
+  payment_method?: string;
+  from_name?: string;
+  backend_order_id?: string;
 }) {
   const response = await fetch("/api/finance/transactions", {
     method: "POST",
+    signal: AbortSignal.timeout(30000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });

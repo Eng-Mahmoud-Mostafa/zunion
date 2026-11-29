@@ -22,14 +22,11 @@ create table if not exists finance_maintenance_attempts (
 alter table finance_maintenance_state enable row level security;
 alter table finance_maintenance_unlocks enable row level security;
 alter table finance_maintenance_attempts enable row level security;
-revoke all on finance_maintenance_state, finance_maintenance_unlocks, finance_maintenance_attempts from public;
-do $$ begin
- if exists(select 1 from pg_roles where rolname='anon') then
-  revoke all on finance_maintenance_state, finance_maintenance_unlocks, finance_maintenance_attempts from anon;
- end if;
- if exists(select 1 from pg_roles where rolname='authenticated') then
-  revoke all on finance_maintenance_state, finance_maintenance_unlocks, finance_maintenance_attempts from authenticated;
- end if;
+do $$ declare g record; begin
+ for g in select distinct c.relname,a.grantee from pg_class c join pg_namespace n on n.oid=c.relnamespace cross join lateral aclexplode(c.relacl) a
+ where n.nspname='public' and c.relname in ('finance_maintenance_state','finance_maintenance_unlocks','finance_maintenance_attempts') and (a.grantee=0 or pg_get_userbyid(a.grantee) in ('anon','authenticated')) loop
+ execute format('revoke all on public.%I from %s',g.relname,case when g.grantee=0 then 'PUBLIC' else quote_ident(pg_get_userbyid(g.grantee)) end);
+ end loop;
 end $$;`;
 const digest = (s: string) =>
   crypto.createHmac("sha256", config.cookieSecret).update(s).digest("hex");

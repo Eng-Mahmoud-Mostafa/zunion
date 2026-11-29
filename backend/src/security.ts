@@ -21,6 +21,7 @@ export function nextTokenVersion(current?: number | null) {
 
 export type AppSession = {
   userId?: string;
+  authSource?: 'supabase'|'local'|'seeded';
   sessionId?: string;
   email?: string;
   username?: string;
@@ -108,7 +109,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     );
     const row = rows[0];
     if (!row) return res.status(401).json({ message: "Unauthorized" });
-    if (Number(session.tokenVersion ?? 0) < Number(row.token_version ?? 0)) {
+    // A backend shadow user's generation is independent of a Supabase principal's.
+    // Fresh middleware already checked that principal in its actual credential store.
+    if (session.authSource !== 'supabase' && Number(session.tokenVersion ?? 0) < Number(row.token_version ?? 0)) {
       return res.status(401).json({ message: "انتهت الجلسة. سجل الدخول مرة أخرى" });
     }
     req.user = { id: row.id, email: row.email, role };
@@ -125,8 +128,4 @@ export function requireRole(...roles: UserRole[]) {
     if (!roles.includes(req.user.role)) return res.status(403).json({ message: "Forbidden" });
     return next();
   };
-}
-
-export function canSeeFinancials(role: UserRole) {
-  return role === "Master" || role === "Helper";
 }

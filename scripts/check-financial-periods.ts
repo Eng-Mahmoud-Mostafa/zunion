@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+import {FINANCIAL_PERIOD_DDL,calendarPeriod,openFinancialPeriod,transferFinancialPeriod,assertFinancialDateOpen} from '../backend/src/financialPeriods.js';
+const db=new PGlite();
+const inTx=<T>(fn:(run:any)=>Promise<T>)=>db.transaction(async client=>fn(async(sql:string,params:unknown[]=[])=>{const r=await client.query(sql,params);return {rows:r.rows,rowCount:r.affectedRows??0};}));
+try{
+ await db.exec(FINANCIAL_PERIOD_DDL);await db.exec(FINANCIAL_PERIOD_DDL);
+ assert.deepEqual(calendarPeriod('week','2026-11-01'),{from:'2026-10-26',to:'2026-11-02'});
+ assert.deepEqual(calendarPeriod('quarter','2026-12-31'),{from:'2026-10-01',to:'2027-01-01'});
+ assert.deepEqual(calendarPeriod('year','2028-02-29'),{from:'2028-01-01',to:'2029-01-01'});
+ const open=(anchor:string,kind:'month'|'week'='month')=>inTx(run=>openFinancialPeriod(run,kind,anchor,'isolated-actor'));
+ const first=await open('2026-09-12'),second=await open('2026-10-12'),third=await open('2026-11-12');
+ assert.equal((await open('2026-09-27')).id,first.id,'period opening is idempotent');
+ const read=async()=>[{transaction_type:'income',amount:'17.25'},{transaction_type:'expense',amount:'30.00'},{transaction_type:'transfer',amount:'9000'}];
+ const transfer=(source:string,target:string,today='2026-11-28',reader=read)=>inTx(run=>transferFinancialPeriod(run,source,target,'isolated-actor',today,reader));
+ await assert.rejects(transfer(first.id,third.id),/متتاليتين/);
+ await assert.rejects(transfer(first.id,second.id,'2026-09-20'),/لم تنته/);
+ await assert.rejects(transfer(first.id,second.id,'2026-11-28',async()=>{throw Error('injected source outage');}),/source outage/);
+ assert.equal((await db.query('select closed_at from financial_periods where id=$1',[first.id])).rows[0].closed_at,null,'failed snapshot never closes a period');
+ const negative=await transfer(first.id,second.id);assert.equal(Number(negative.amount),-12.75);
+ assert.equal((await transfer(first.id,second.id)).id,negative.id,'retry does not create a second transfer');
+ await assert.rejects(transfer(first.id,third.id),/حساب آخر/);
+ await assert.rejects(inTx(run=>assertFinancialDateOpen(run,'2026-09-15')),/مغلقة/);
+ const fractional=await transfer(second.id,third.id,'2026-11-28',async()=>[{transaction_type:'income',amount:'0.10'},{transaction_type:'expense',amount:'0.20'}]);
+ assert.equal(Number(fractional.amount),-12.85,'incoming carry plus exact decimal movement');
+ const fourth=await open('2026-12-01');
+ const zero=await transfer(third.id,fourth.id,'2026-12-01',async()=>[{transaction_type:'income',amount:'12.85'}]);
+ assert.equal(Number(zero.amount),0,'zero balance remains a single auditable transfer');
+ const fifth=await open('2027-01-01');
+ const positive=await transfer(fourth.id,fifth.id,'2027-01-01',async()=>[{transaction_type:'income',amount:'0.30'}]);
+ assert.equal(Number(positive.amount),0.30);
+ assert.equal((await db.query('select count(*)::int n from financial_period_transfers')).rows[0].n,4);
+ await inTx(run=>assertFinancialDateOpen(run,'2027-01-01'));
+ console.log('PASS financial periods: calendar bounds, duplicate opening, atomic failure rollback, contiguous ranges, future-close rejection, negative/zero/positive/fractional carry, immutable closed dates and idempotent retries.');
+}finally{await db.close();}

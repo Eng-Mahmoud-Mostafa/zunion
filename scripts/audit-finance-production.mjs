@@ -52,6 +52,8 @@ const names = [
   "users_profile",
   "suppliers",
   "payment_sources",
+  "financial_periods",
+  "financial_period_transfers",
 ];
 let began = false;
 try {

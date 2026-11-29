@@ -76,7 +76,9 @@ export async function refreshAuthorization(
   session: AppSession,
 ): Promise<AppSession> {
   const profiles =
-    config.supabaseUrl && config.supabaseServiceKey
+    session.authSource==='local'
+      ? (await query<Profile>("select id,email,username,full_name,role,is_active,token_version,permission_overrides from users where id=$1 and email=$2 and password_hash is not null and password_salt is not null",[session.userId,session.email])).rows
+      : config.supabaseUrl && config.supabaseServiceKey
       ? await rest<Profile>(
           `users_profile?email=eq.${encodeURIComponent(session.email ?? "")}&select=id,email,username,full_name,role,is_active,token_version,permission_overrides&limit=1`,
         )
@@ -98,6 +100,7 @@ export async function refreshAuthorization(
   }
   return {
     ...session,
+    authSource:session.authSource==='local'?'local':config.supabaseUrl&&config.supabaseServiceKey?'supabase':'local',
     userId: profile.id,
     role: profile.role,
     username: profile.username,

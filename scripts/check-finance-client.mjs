@@ -27,9 +27,9 @@ const bundle = await build({
   platform: "browser",
   format: "esm",
   write: false,
-  define: { "import.meta.env": "{}" },
+  define: { "import.meta.env": '{"VITE_USE_SERVER_AUTH":"true"}' },
 });
-const { createTransaction, getMonthlyFinancialStats } = await import(
+const { createTransaction, getMonthlyFinancialStats, getDashboardStats } = await import(
   "data:text/javascript;base64," +
     Buffer.from(bundle.outputFiles[0].text).toString("base64")
 );
@@ -86,6 +86,17 @@ try {
     (await getMonthlyFinancialStats(11, 2026, "", 100)).incomeTotal,
     0,
   );
+  let financialRequests=0;
+  globalThis.fetch=async url=>{
+    if(url==='/api/orders')return new Response(JSON.stringify({orders:[{id:'operational-1',work_stage:'operation'},{id:'operational-2',work_stage:'new'}]}),{status:200});
+    financialRequests++;return new Response(JSON.stringify({message:'maintenance locked'}),{status:423});
+  };
+  const operational=await getDashboardStats(false);
+  assert.equal(financialRequests,0,'ordinary dashboard does not request unauthorized financial data');
+  assert.equal(operational.inOperation,1);assert.equal(operational.newOrders,1);
+  const locked=await getDashboardStats(true);
+  assert.equal(locked.financialAvailable,false,'unavailable balances are explicitly marked unavailable');
+  assert.equal(locked.financialError,'maintenance locked');assert.equal(locked.inOperation,1,'maintenance does not erase operational counts');
   console.log(
     "PASS client validation of persistence confirmation; database/auth/permission/network errors never become local financial records; balances invalidate only after success; period/page parameters.",
   );

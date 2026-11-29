@@ -10720,3 +10720,9 @@ a.cl-pill.red:hover { background: #b80f19; }
 .fr-primary svg { color:inherit!important; }
 .fr-supplier .fr-outline { color:#161d2a!important; border-color:#161d2a!important; }
 .fr-customer .cl-outline-btn { color:#b9052a!important; border:1px solid #b9052a!important; border-radius:7px; padding:9px 13px; }
+/* Catalog additions use the existing finance panel/button language. */
+.fr-catalog-add{min-width:0;max-width:100%;align-self:center}
+.fr-catalog-add>div{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.fr-catalog-add label{display:grid;gap:6px;min-width:0}
+.fr-catalog-add input{max-width:100%;padding:8px;border:1px solid #d6d9df;border-radius:7px}
+.fr-catalog-add [role=alert]{width:100%;color:#b60929}
