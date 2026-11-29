@@ -25,17 +25,19 @@ try{
   await cdp.send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/${count}`});
   for(let i=0;i<50&&!await evaluate(cdp,`!!window.printReady`);i++)await new Promise(r=>setTimeout(r,50));
   await evaluate(cdp,'window.printReady.then(()=>true)');
-  assert.equal(await evaluate(cdp,'document.querySelectorAll(".operation").length'),count===9?4:count);
+  assert.equal(await evaluate(cdp,'document.querySelectorAll(".operation").length'),(count===9?4:count)*2);
   await cdp.send('Emulation.setEmulatedMedia',{media:'print'});
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".operation")).every(e=>e.scrollWidth<=e.clientWidth+1)'),true);
-  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".sheet")).every(e=>e.querySelectorAll(".operation").length<=2)'),true);
+  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".sheet")).every(e=>e.querySelectorAll(".operation").length<=1 && e.querySelectorAll("figure img").length<=1)'),true);
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".operation")).every(e=>e.getBoundingClientRect().width>650)'),true,'Methods use full page width');
+  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll("figure img")).every(e=>e.getBoundingClientRect().width>650)'),true,'Photos use the full printable width');
+  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".pictures")).every(e=>{const f=Array.from(e.children);return f.length<2||f[1].getBoundingClientRect().top>=f[0].getBoundingClientRect().bottom;})'),true,'Work order and logo photos are stacked');
   const pdf=await cdp.send('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false});
   const path=join(out,`order-${count}.pdf`);writeFileSync(path,Buffer.from(pdf.data,'base64'));
   const info=spawnSync('pdfinfo',[path],{encoding:'utf8'});assert.equal(info.status,0,info.stderr);
   const pages=Number(info.stdout.match(/Pages:\s+(\d+)/)[1]);
   assert.match(info.stdout,/A4/);
-  if(count!==9)assert.equal(pages,Math.ceil(count/2),`${count} methods should print at most two per A4 sheet`);
+  if(count!==9)assert.equal(pages,count*2,`${count} methods with two photos each should print one photo per A4 sheet`);
   else{assert(pages>1);const text=spawnSync('python',['-c','import sys; from pypdf import PdfReader; print("".join(p.extract_text() for p in PdfReader(sys.argv[1]).pages).encode("ascii", "ignore").decode())',path],{encoding:'utf8'});assert(text.stdout.includes('END-OF-DETAILS'));}
   console.log(`PASS ${count===9?'long details':count+' methods'}: A4, ${pages} page(s), all methods present, no horizontal clipping`);
  }
