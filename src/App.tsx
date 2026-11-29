@@ -4521,10 +4521,10 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     onDirtyChangeRef.current?.(serialized !== baselineRef.current);
   }, [form]);
   useEffect(() => {
-    if (!initial || !startAsDraft || JSON.stringify(form) === baselineRef.current) return;
+    if (isSavedOrder || closeSaveMode !== "draft" || JSON.stringify(form) === baselineRef.current) return;
     const timer = window.setTimeout(() => { void saveExistingDraft(); }, 700);
     return () => window.clearTimeout(timer);
-  }, [form, initial, startAsDraft]);
+  }, [form, isSavedOrder, closeSaveMode]);
   // Edit mode is granted by whoever opened the order, and only متابعة أوردرات
   // grants it. If that permission is withdrawn while the shared details tab is
   // open — e.g. the same order is reopened from a production/archive section —
@@ -4979,6 +4979,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
   async function handleSendToProduction(event: React.FormEvent) {
     event.preventDefault();
     if (saving) return;
+    if (draftSaveRef.current && !await draftSaveRef.current) return;
     const order = buildValidatedOrder(true);
     if (!order) return;
     setSaving(true);
@@ -5018,7 +5019,11 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
   }
 
   async function saveDraftTemp(): Promise<boolean> {
-    if (initial && startAsDraft) return saveExistingDraft();
+    if (closeSaveMode === "draft") {
+      const ok = await saveExistingDraft();
+      if (ok) setDraftNotice("تم حفظ الأوردر مؤقتًا بنجاح");
+      return ok;
+    }
     if (saving) return false;
     const now = new Date().toISOString();
     const selectedName = selectedProduct?.name || form.productName;
@@ -5081,7 +5086,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
   }
 
   async function saveExistingDraft(): Promise<boolean> {
-    if (!initial || !onSaveDraft) return true;
+    if (isSavedOrder || !onSaveDraft) return true;
     if (draftSaveRef.current) {
       const finished = await draftSaveRef.current;
       if (!finished) return false;
@@ -5149,9 +5154,8 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
   }
 
   async function saveForClose(): Promise<boolean> {
-    if (initial && startAsDraft) return saveExistingDraft();
+    if (closeSaveMode === "draft") return saveExistingDraft();
     if (saving) return false;
-    if (closeSaveMode === "draft") return saveDraftTemp();
     const order = buildValidatedOrder(false);
     if (!order) return false;
     setSaving(true);
@@ -5500,7 +5504,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
       </div>
 
       <div className="nf-save-error">
-        {startAsDraft && initial && saveError ? (
+        {closeSaveMode === "draft" && saveError ? (
           <div className="draft-autosave-error" role="alert">
             <span>{saveError}</span>
             <button type="button" className="ghost-btn compact" onClick={() => { if (onRetryDraftNavigation) onRetryDraftNavigation(); else void saveExistingDraft(); }}>إعادة المحاولة</button>
@@ -9676,7 +9680,7 @@ function ZunionApp() {
       if (mode !== "history") syncTabHash(tab, "replace");
       return;
     }
-    if (activeTab?.view === "draftEdit") {
+    if (activeTab?.view === "draftEdit" || activeTab?.view === "new") {
       if (mode === "history") syncTabHash(activeTab, "replace");
       draftNavTargetRef.current = { tab, mode: "push" };
       void finishDraftNavigation();
@@ -10167,7 +10171,7 @@ function ZunionApp() {
       case "orders":
         return <OrdersPage orders={orders} setOrders={setOrders} session={session} onCustomerClick={(code, name) => setCustomerDrawer({ code, name })} onOrderClick={onOrderNumberClickTracking} />;
       case "new":
-        return <OrderForm customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveNew} onSaveDraft={saveDraftOrder} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} />;
+        return <OrderForm customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveNew} onSaveDraft={saveDraftOrder} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
       case "drafts":
         return <DraftsPage orders={orders} onResume={resumeDraft} onDelete={canDeleteOrder(currentRole) ? deleteDraft : undefined} />;
       case "draftEdit": {

@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { launch, connect, evaluate, cleanup } from "./cdp.mjs";
 
+// Seed a complete order even when the local database is empty.
+const emptyDraft = Function("return (" + readFileSync("src/App.tsx", "utf8").match(/const emptyOrder: Order = (\{[\s\S]*?\n\});/)[1] + ")")();
 const base = process.env.BASE_URL || "http://127.0.0.1:5195";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let child, cdp;
@@ -18,7 +21,7 @@ try {
   await sleep(800);
   const id = await page(`(() => {
     const orders = JSON.parse(localStorage.getItem('zunion-local-orders-v2') || '[]');
-    const draft = { ...orders[0], id: 'autosave-draft', order_number: 'DRAFT-100', draft: true, details: '', client_name: '', operationItems: [{ method: '', logoImage: '', workOrderImage: '/zunion-logo.png' }] };
+    const draft = { ...${JSON.stringify(emptyDraft)}, ...orders[0], id: 'autosave-draft', order_number: 'DRAFT-100', draft: true, details: '', client_name: '', operationItems: [{ method: '', logoImage: '', workOrderImage: '/zunion-logo.png' }] };
     localStorage.setItem('zunion-local-orders-v2', JSON.stringify([draft]));
     localStorage.setItem('zunion-local-session', JSON.stringify({ email: 'mahmoudmostafa3104@gmail.com', username: 'mahmoud', fullName: 'Mahmoud', role: 'Master', expiresAt: new Date(Date.now() + 86400000).toISOString() }));
     return draft.id;
