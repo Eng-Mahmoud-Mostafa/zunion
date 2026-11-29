@@ -22,6 +22,7 @@ export const masterProtectedPermissions: PermissionKey[] = [
 
 export const roleDefaultPermissions: Record<string, PermissionKey[]> = {
   Master: [...allPermissionKeys],
+  Design: [],
   Helper: [
     "dashboard.view", "orders.view", "orders.create", "orders.edit", "orders.print",
     "customers.view", "customers.create", "customers.edit", "customers.print",

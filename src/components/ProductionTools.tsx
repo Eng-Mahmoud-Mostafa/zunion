@@ -1,3 +1,4 @@
+import { PopupWindowControls } from "./PopupWindowControls";
 import { creatorName } from "../lib/creatorName";
 import { DraggableDialog } from "./DraggableDialog";
 import { subscribeProductionChanges } from "../lib/productionSync";
@@ -65,7 +66,7 @@ export default function ProductionTools({stage,canReorder,onOrderClick,onSaved}:
  >
    <div className="production-archive-body">{panelContent}</div>
  </DraggableDialog>}
- {panel==="priority"&&<div className="production-overlay"><section className="production-panel" role="dialog" aria-modal="true" aria-label={panelTitle} dir="rtl">
+ {panel==="priority"&&<div className="production-overlay"><section className="production-panel" role="dialog" aria-modal="true" aria-label={panelTitle} dir="rtl"><PopupWindowControls onClose={()=>setPanel(null)} />
    <div className="settings-card-head"><h2>{panelTitle}</h2><button className="ghost-btn" disabled={busy} onClick={()=>setPanel(null)}>إغلاق</button></div>
    {panelContent}
  </section></div>}

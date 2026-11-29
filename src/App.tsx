@@ -1,3 +1,5 @@
+import { PopupWindowControls } from "./components/PopupWindowControls";
+import { roleLabel } from "../shared/roles";
 import FinanceReferenceDashboard from "./components/FinanceReferenceDashboard";
 import FinanceCatalogAdd, {type FinancialIdentity} from './components/FinanceCatalogAdd';
 import FinancialOrderPicker,{type FinancialOrderOption} from './components/FinancialOrderPicker';
@@ -452,7 +454,7 @@ function seedRoles(): ManagedRole[] {
     description: name === "Master" ? "دور إداري كامل ومحمي" : "",
     status: "active",
     permissions,
-    isSystemRole: ["Master", "Operator", "Supervisor", "Finishing", "Helper", "Worker", "Finish"].includes(name),
+    isSystemRole: ["Master", "Operator", "Supervisor", "Finishing", "Helper", "Worker", "Finish", "Design"].includes(name),
     createdAt: now,
     updatedAt: now,
   }));
@@ -3163,7 +3165,7 @@ function CustomerDrawer({ open, onClose, customerCode, customerName, customers, 
   return (
     <>
       <div className="cd-overlay" onClick={onClose} aria-hidden="true" />
-      <div className={`cd-drawer${open ? " cd-open" : ""}`} ref={drawerRef} role="dialog" aria-modal="true" aria-label={`بيانات العميل ${displayName}`} tabIndex={-1}>
+      <div className={`cd-drawer${open ? " cd-open" : ""}`} ref={drawerRef} role="dialog" aria-modal="true" aria-label={`بيانات العميل ${displayName}`} tabIndex={-1}><PopupWindowControls onClose={onClose} />
         <button className="cd-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
 
         <div className="cd-header">
@@ -3329,7 +3331,7 @@ function OrderDetailsDrawer({ open, onClose, order, customers, setOrders, sessio
   return (
     <>
       <div className="cd-overlay" onClick={onClose} aria-hidden="true" />
-      <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} ref={drawerRef} role="dialog" aria-modal="true" aria-label={`تفاصيل الأوردر ${order.order_number}`} tabIndex={-1}>
+      <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} ref={drawerRef} role="dialog" aria-modal="true" aria-label={`تفاصيل الأوردر ${order.order_number}`} tabIndex={-1}><PopupWindowControls onClose={onClose} />
         <button className="cd-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
 
         {/* Header */}
@@ -3919,7 +3921,7 @@ function GlobalSearchBar({ orders, customers, products, onOrderClick, onCustomer
       </button>
 
       {open && (
-        <div className="gs-panel" role="dialog" aria-label="البحث الشامل" style={panelPos ? { top: panelPos.top, left: panelPos.left, width: panelPos.width } : undefined}>
+        <div className="gs-panel" role="dialog" aria-label="البحث الشامل" style={panelPos ? { top: panelPos.top, left: panelPos.left, width: panelPos.width } : undefined}><PopupWindowControls onClose={() => setOpen(false)} />
           <div className="gs-panel-head">
             <Search size={18} className="gs-panel-icon" />
             <input
@@ -4088,7 +4090,7 @@ function ProductDrawer({ open, onClose, product, orders, setView }: {
   return (
     <>
       <div className="cd-overlay" onClick={onClose} aria-hidden="true" />
-      <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} role="dialog" aria-modal="true" aria-label={`تفاصيل المنتج ${product.name}`} tabIndex={-1}>
+      <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} role="dialog" aria-modal="true" aria-label={`تفاصيل المنتج ${product.name}`} tabIndex={-1}><PopupWindowControls onClose={onClose} />
         <button className="cd-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
         <div className="od-header">
           <div className="od-header-top">
@@ -4171,7 +4173,7 @@ function UserDrawer({ open, onClose, user, orders }: {
   return (
     <>
       <div className="cd-overlay" onClick={onClose} aria-hidden="true" />
-      <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} role="dialog" aria-modal="true" aria-label={`الملف الشخصي ${user.fullName}`} tabIndex={-1}>
+      <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} role="dialog" aria-modal="true" aria-label={`الملف الشخصي ${user.fullName}`} tabIndex={-1}><PopupWindowControls onClose={onClose} />
         <button className="cd-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
         <div className="od-header ud-header">
           <div className="ud-avatar">{initials}</div>
@@ -4179,7 +4181,7 @@ function UserDrawer({ open, onClose, user, orders }: {
             <div>
               <h2 className="od-order-num">{user.fullName || user.username}</h2>
               <div className="od-badges">
-                <span className="badge badge-blue">{user.role}</span>
+                <span className="badge badge-blue">{roleLabel(user.role)}</span>
                 <span className={user.status === "inactive" ? "badge badge-red" : "badge badge-green"}>{user.status === "inactive" ? "غير نشط" : "نشط"}</span>
               </div>
             </div>
@@ -4190,7 +4192,7 @@ function UserDrawer({ open, onClose, user, orders }: {
           <div className="cd-info-grid">
             {user.username && <div className="cd-info-row"><span className="cd-info-label">اسم المستخدم</span><span>{user.username}</span></div>}
             {user.email && <div className="cd-info-row"><Mail size={14} /><span>{user.email}</span><button className="cd-copy-btn" onClick={() => navigator.clipboard.writeText(user.email).catch(() => {})} title="نسخ"><Copy size={12} /></button></div>}
-            <div className="cd-info-row"><span className="cd-info-label">الدور</span><span>{user.role}</span></div>
+            <div className="cd-info-row"><span className="cd-info-label">الدور</span><span>{roleLabel(user.role)}</span></div>
             {user.lastLoginAt && <div className="cd-info-row"><span className="cd-info-label">آخر تسجيل دخول</span><span>{formatDateTimeEnglish(user.lastLoginAt)}</span></div>}
             <div className="cd-info-row"><span className="cd-info-label">أوردرات أنشأها</span><span>{createdOrders.length}</span></div>
           </div>
@@ -5683,7 +5685,7 @@ function DraftsPage({ orders, onResume, onDelete }: { orders: Order[]; onResume:
         </table>
       </div>
       {confirmOrder && (
-        <div className="drafts-confirm-overlay" role="dialog" aria-modal="true" aria-label="تأكيد حذف المسودة">
+        <div className="drafts-confirm-overlay" role="dialog" aria-modal="true" aria-label="تأكيد حذف المسودة"><PopupWindowControls onClose={() => { setConfirmOrder(null); setError(""); }} />
           <div className="drafts-confirm">
             <h3>تأكيد حذف المسودة</h3>
             <p>هل تريد حذف الأوردر <span className="data-value">{confirmOrder.order_number || "-"}</span> المحفوظ مؤقتًا؟ لا يمكن التراجع عن هذا الإجراء.</p>
@@ -5786,7 +5788,7 @@ type ImageInputWithClipboardProps = {
   onPaste: () => void;
   onRemove: () => void;
   onDropFile?: (file: File) => void;
-  /** Opens the image in an internal viewer tab (preview click and "عرض الصورة"). */
+  /** Opens the image in a preview window without leaving the form. */
   onView?: () => void;
 };
 
@@ -5849,7 +5851,7 @@ function AttachmentImage({ src, alt, className, onOpen }: { src: string; alt: st
         )}
       </div>
       {previewOpen && status === "loaded" && (
-        <div className="attachment-lightbox" onClick={() => setPreviewOpen(false)} role="dialog" aria-label={`معاينة ${alt}`}>
+        <div className="attachment-lightbox" onClick={() => setPreviewOpen(false)} role="dialog" aria-label={`معاينة ${alt}`}><PopupWindowControls onClose={() => setPreviewOpen(false)} />
           <button className="attachment-lightbox-close" onClick={() => setPreviewOpen(false)} aria-label="إغلاق المعاينة"><X size={20} /></button>
           <img src={src} alt={alt} onClick={(event) => event.stopPropagation()} />
         </div>
@@ -8748,7 +8750,7 @@ function AuditLog() {
       <div className="table-wrap audit-table">
         <table>
           <thead><tr>{["التاريخ", "المستخدم", "الدور", "الإجراء", "النوع", "ID"].map((head) => <th key={head}>{head}</th>)}</tr></thead>
-          <tbody>{rows.map((row) => <tr key={row.id}><td>{formatDateTimeEnglish(row.created_at)}</td><td className="email-cell"><EmailText email={row.user_email} /></td><td>{row.user_role}</td><td>{row.action}</td><td>{row.entity_type}</td><td>{row.entity_id}</td></tr>)}</tbody>
+          <tbody>{rows.map((row) => <tr key={row.id}><td>{formatDateTimeEnglish(row.created_at)}</td><td className="email-cell"><EmailText email={row.user_email} /></td><td>{roleLabel(row.user_role)}</td><td>{row.action}</td><td>{row.entity_type}</td><td>{row.entity_id}</td></tr>)}</tbody>
         </table>
       </div>
       {rows.length === 0 && <p className="muted">لا توجد عمليات مسجلة بعد.</p>}
@@ -9700,21 +9702,13 @@ function ZunionApp() {
     openView(canAccessView(session, parent) ? parent : firstAllowedView(session));
   }
 
-  // Image viewer tabs keep their source in memory only (pasted images are data
-  // URLs that may be megabytes); the tab id is a short key derived from it.
+  // Keep previews separate from navigation so dirty order forms remain mounted.
   const [imageTabs, setImageTabs] = useState<Record<string, { src: string; title: string }>>({});
   const imageKeys = useRef(new Map<string, string>());
+  const [imagePreview, setImagePreview] = useState<{ src: string; title: string } | null>(null);
 
   function openImageViewer(src: string, title: string) {
-    if (!src) return;
-    let key = imageKeys.current.get(src);
-    if (!key) {
-      const photoId = src.match(/\/api\/photos\/([0-9a-f-]{36})/i)?.[1];
-      key = photoId ?? `local-${imageKeys.current.size + 1}-${Date.now().toString(36)}`;
-      imageKeys.current.set(src, key);
-    }
-    setImageTabs((current) => ({ ...current, [key]: { src, title } }));
-    openView("image", key, title);
+    if (src) setImagePreview({ src, title });
   }
 
   async function confirmSaveLeave() {
@@ -10270,7 +10264,7 @@ function ZunionApp() {
             <button type="button" className="topbar-bell" aria-label={`الإشعارات${notificationFeed.unreadCount ? `، ${notificationFeed.unreadCount} غير مقروء` : ""}`} aria-expanded={notificationsOpen} onClick={() => { setNotificationsOpen((open) => !open); if (!notificationsOpen) void refreshNotifications(); }}>
               <Bell size={20} />{notificationFeed.unreadCount > 0 && <span className="topbar-notification-count">{notificationFeed.unreadCount > 99 ? "99+" : notificationFeed.unreadCount}</span>}
             </button>
-            {notificationsOpen && <section className="notification-panel" role="dialog" aria-label="الإشعارات" dir="rtl">
+            {notificationsOpen && <section className="notification-panel" role="dialog" aria-label="الإشعارات" dir="rtl"><PopupWindowControls onClose={() => setNotificationsOpen(false)} />
               <div className="notification-panel-head"><h2>الإشعارات <span>{notificationFeed.unreadCount}</span></h2><button type="button" onClick={() => void markAllNotificationsRead()} disabled={!notificationFeed.unreadCount}>تحديد الكل كمقروء</button></div>
               {notificationError && <p className="notification-error" role="alert">{notificationError} <button type="button" onClick={() => void refreshNotifications()}>إعادة المحاولة</button></p>}
               {notificationFeed.notifications.length ? <div className="notification-list">{notificationFeed.notifications.map((notice) => <button type="button" key={notice.id} className={`notification-item${notice.read_at ? "" : " unread"}`} onClick={() => void openNotification(notice)}>
@@ -10318,6 +10312,19 @@ function ZunionApp() {
           </>}
         </section>
       </main>
+      {imagePreview && (
+        <DraggableDialog
+          dialogClassName="image-preview-window"
+          headClassName="image-preview-window-head"
+          ariaLabel={`معاينة ${imagePreview.title}`}
+          title={<h2>{imagePreview.title}</h2>}
+          windowControls
+          defaultSize={{ w: 1000, h: 720 }}
+          onClose={() => setImagePreview(null)}
+        >
+          <ImageViewer key={imagePreview.src} src={imagePreview.src} title={imagePreview.title} />
+        </DraggableDialog>
+      )}
       {distWindowOpen && session && canAccessView(session, "machineDist") && (
         <DraggableDialog
           dialogClassName="dist-window"
@@ -10343,7 +10350,7 @@ function ZunionApp() {
       <UserDrawer open={!!userDrawer} onClose={() => setUserDrawer(null)} user={userDrawer} orders={orders} />
       {pendingNav && (
         <div className="tab-confirm-overlay" role="presentation" onClick={() => { if (!closeBusy) setPendingNav(null); }}>
-          <div className="tab-confirm" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+          <div className="tab-confirm" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}><PopupWindowControls onClose={() => setPendingNav(null)} />
             <h3>توجد تغييرات غير محفوظة</h3>
             <p className="muted">هل تريد حفظ التغييرات قبل مغادرة هذه الصفحة؟</p>
             {closeError && <p className="tab-confirm-error">{closeError}</p>}

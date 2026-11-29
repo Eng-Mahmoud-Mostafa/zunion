@@ -1,3 +1,4 @@
+import { PopupWindowControls } from "./PopupWindowControls";
 import {
   createContext,
   useCallback,
@@ -11,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Expand, Maximize2, Minimize2, Minus, X } from "lucide-react";
+import { Copy, Expand, Maximize2, Minus, Square, X } from "lucide-react";
 
 const EDGE = 8;
 const CASCADE = 26;
@@ -107,7 +108,7 @@ export function DraggableDialog({
   dragFromEmptyArea = false,
   dirty = false,
   onSave,
-  windowControls = false,
+  windowControls = true,
   minimizedLabel,
   minimizedOffset = 0,
   defaultSize,
@@ -391,7 +392,7 @@ export function DraggableDialog({
     ? maxRect
     : pos ? { x: pos.x, y: pos.y, w: size?.w ?? NaN, h: size?.h ?? NaN } : null;
   const floatingStyle: CSSProperties | undefined = modal
-    ? undefined
+    ? mode === "maximized" ? { position: "fixed", inset: 8, width: "calc(100vw - 16px)", height: "calc(100dvh - 16px)", maxWidth: "none", maxHeight: "none", margin: 0, transform: "none" } : undefined
     : {
         position: "fixed",
         left: rect?.x ?? 0,
@@ -415,14 +416,14 @@ export function DraggableDialog({
         <button type="button" className="dd-ctrl" title="تصغير" aria-label="تصغير" onClick={minimize}><Minus size={16} /></button>
       )}
       {mode === "maximized" || mode === "fullscreen" ? (
-        <button type="button" className="dd-ctrl" title="استعادة الحجم" aria-label="استعادة الحجم" onClick={restoreSize}><Minimize2 size={15} /></button>
+        <button type="button" className="dd-ctrl" title="استعادة الحجم" aria-label="استعادة الحجم" onClick={restoreSize}><Copy size={15} /></button>
       ) : (
-        <button type="button" className="dd-ctrl" title="تكبير" aria-label="تكبير" onClick={maximize}><Maximize2 size={15} /></button>
+        <button type="button" className="dd-ctrl" title="تكبير" aria-label="تكبير" onClick={maximize}><Square size={15} /></button>
       )}
       {mode !== "fullscreen" && (
         <button type="button" className="dd-ctrl" title="ملء الشاشة" aria-label="ملء الشاشة" onClick={enterFullscreen}><Expand size={15} /></button>
       )}
-      {showCloseButton && (
+      {(
         <button type="button" className="dd-ctrl dd-ctrl-close" title={closeLabel || "إغلاق"} aria-label={closeLabel || "إغلاق"} disabled={closeDisabled} onClick={requestClose}><X size={17} /></button>
       )}
     </div>
@@ -430,7 +431,7 @@ export function DraggableDialog({
 
   const unsavedPrompt = confirmClose ? (
     <div className="dd-confirm-overlay" role="presentation">
-      <div className="tab-confirm" role="alertdialog" aria-modal="true" aria-label="تغييرات غير محفوظة">
+      <div className="tab-confirm" role="alertdialog" aria-modal="true" aria-label="تغييرات غير محفوظة"><PopupWindowControls onClose={() => setConfirmClose(false)} />
         <h3>توجد تغييرات غير محفوظة</h3>
         <p className="muted">{onSave ? "هل تريد حفظ التغييرات قبل إغلاق النافذة؟" : "ستُفقد التغييرات غير المحفوظة إذا أُغلقت النافذة."}</p>
         <div className="tab-confirm-actions">
@@ -499,6 +500,7 @@ export function DraggableDialog({
   const overlay = (
     <div
       className={overlayClassName}
+      style={mode === "minimized" ? { display: "none" } : undefined}
       onPointerDown={(event) => {
         // Only a press that STARTED on the backdrop may close a modal dialog.
         backdropDownRef.current = event.target === event.currentTarget;
@@ -514,6 +516,7 @@ export function DraggableDialog({
   return (
     <>
       {portal ? createPortal(overlay, document.body) : overlay}
+      {mode === "minimized" && createPortal(<button type="button" className="dd-minimized-bar" onClick={restoreFromMinimized}><Maximize2 size={14} /><span>{minimizedLabel || ariaLabel || "نافذة"}</span></button>, document.body)}
       {unsavedPrompt ? createPortal(unsavedPrompt, document.body) : null}
     </>
   );

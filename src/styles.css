@@ -10726,3 +10726,22 @@ a.cl-pill.red:hover { background: #b80f19; }
 .fr-catalog-add label{display:grid;gap:6px;min-width:0}
 .fr-catalog-add input{max-width:100%;padding:8px;border:1px solid #d6d9df;border-radius:7px}
 .fr-catalog-add [role=alert]{width:100%;color:#b60929}
+
+/* Image previews stay above the order form without changing its route. */
+.image-preview-window { display: flex; flex-direction: column; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.image-preview-window-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #e3e6ea; }
+.image-preview-window-head h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.image-preview-window .image-viewer { flex: 1; min-height: 0; height: 100%; padding: 10px; overflow: hidden; }
+
+/* Standard window buttons for every popup, including legacy dialog layouts. */
+.dd-controls { direction: ltr; flex: 0 0 auto; margin-inline-start: auto; }
+.dd-ctrl { border-radius: 0; background: #d5ecef; color: #162b36; width: 36px; }
+.dd-ctrl:hover { background: #bedde2; }
+.dd-ctrl-close:hover { background: #ed1525; color: #fff; }
+.popup-window-controls { position: relative; z-index: 10; display: flex; width: max-content; align-self: flex-start; margin: 0 0 8px; }
+.popup-window-host[data-window-mode="minimized"] { display: none !important; }
+.popup-overlay-minimized { display: none !important; }
+.popup-window-host[data-window-mode="maximized"] { position: fixed !important; inset: 8px !important; width: calc(100vw - 16px) !important; height: calc(100dvh - 16px) !important; max-width: none !important; max-height: none !important; transform: none !important; margin: 0 !important; overflow: auto !important; border-radius: 8px; z-index: 100001 !important; }
+.popup-minimized-bar { position: fixed; bottom: 12px; left: 12px; z-index: 100010; display: flex; direction: rtl; background: #d5ecef; color: #162b36; box-shadow: 0 4px 18px #0003; border: 1px solid #abc5cb; }
+.popup-minimized-bar button { border: 0; background: transparent; color: inherit; padding: 8px 12px; cursor: pointer; font: inherit; }
+.popup-minimized-bar button:hover { background: #bedde2; }

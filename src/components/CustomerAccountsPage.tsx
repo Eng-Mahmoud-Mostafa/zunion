@@ -1,3 +1,4 @@
+import { PopupWindowControls } from "./PopupWindowControls";
 import { useEffect, useMemo, useState } from "react";
 import { Calendar, Printer, RotateCcw, Search, Trash2 } from "lucide-react";
 import { formatDateArabic, normalizeDigitsToEnglish } from "../utils/formatters";
@@ -764,7 +765,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
       )}
 
       {payOpen && selectedCustomer && (
-        <div className="ca-pay-overlay" role="dialog" aria-modal="true" aria-label="إضافة دفعة" onClick={() => !paySaving && setPayOpen(false)}>
+        <div className="ca-pay-overlay" role="dialog" aria-modal="true" aria-label="إضافة دفعة" onClick={() => !paySaving && setPayOpen(false)}><PopupWindowControls onClose={() => !paySaving && setPayOpen(false)} />
           <div className="ca-pay-modal" onClick={(event) => event.stopPropagation()}>
             <div className="ca-pay-head">
               <h3>إضافة دفعة</h3>

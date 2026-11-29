@@ -1,3 +1,4 @@
+import { PopupWindowControls } from "./PopupWindowControls";
 import { FinancialSummary, OrderReference } from "./FinanceReferenceDashboard";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Loader2, Lock, Coins, FilePlus2, FileText, IdCard, Info, Layers, Plus, Printer, Search, ShoppingCart, UserRound, Users, Wallet, X } from "lucide-react";
@@ -695,7 +696,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
       {payOpen && view ? (
         <div className="cl-modal-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !paySaving) setPayOpen(false); }}>
-          <form className="cl-modal" role="dialog" aria-modal="true" aria-labelledby={controlId("cl-pay-title")} onSubmit={(event) => { event.preventDefault(); void savePayment(); }} noValidate>
+          <form className="cl-modal" role="dialog" aria-modal="true" aria-labelledby={controlId("cl-pay-title")} onSubmit={(event) => { event.preventDefault(); void savePayment(); }} noValidate><PopupWindowControls onClose={() => { if (!paySaving) setPayOpen(false); }} />
             <h3 id={controlId("cl-pay-title")}>إضافة دفعة</h3>
             <label>اسم العميل<input value={view.customer.name} readOnly /></label>
             <label>المبلغ المدفوع<input inputMode="decimal" autoFocus value={payAmount} onChange={(event) => setPayAmount(event.target.value)} placeholder="0.00" dir="ltr" /></label>
@@ -717,7 +718,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
       {openModal && view ? (
         <div className="cl-modal-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !openSaving) setOpenModal(false); }} onKeyDown={(event) => { if (event.key === "Escape" && !openSaving) setOpenModal(false); }}>
-          <form className="cl-modal cl-modal-open" role="dialog" aria-modal="true" aria-labelledby={controlId("cl-open-title")} onSubmit={(event) => { event.preventDefault(); void confirmNewPeriod(); }} noValidate>
+          <form className="cl-modal cl-modal-open" role="dialog" aria-modal="true" aria-labelledby={controlId("cl-open-title")} onSubmit={(event) => { event.preventDefault(); void confirmNewPeriod(); }} noValidate><PopupWindowControls onClose={() => { if (!openSaving) setOpenModal(false); }} />
             <div className="cl-modal-head">
               <h3 id={controlId("cl-open-title")}><FilePlus2 size={22} aria-hidden="true" />فتح حساب جديد</h3>
               <span role="button" tabIndex={0} className="cl-modal-x" aria-label="إغلاق" onClick={() => { if (!openSaving) setOpenModal(false); }} onKeyDown={(event) => { if ((event.key === "Enter" || event.key === " ") && !openSaving) setOpenModal(false); }}><X size={20} /></span>

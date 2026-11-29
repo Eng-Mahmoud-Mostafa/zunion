@@ -1,3 +1,5 @@
+import { PopupWindowControls } from "./PopupWindowControls";
+import { roleLabel, sortRoles } from "../../shared/roles";
 import WorkerManager from "./WorkerManager";
 import MachineManager from "./MachineManager";
 ﻿import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -501,7 +503,7 @@ function Modal({ title, subtitle, onClose, children, footer }: { title: string; 
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="settings-modal" role="dialog" aria-modal="true" aria-label={title} dir="rtl">
+      <div className="settings-modal" role="dialog" aria-modal="true" aria-label={title} dir="rtl"><PopupWindowControls onClose={onClose} />
         <div className="settings-modal-head">
           <div>
             <h3>{title}</h3>
@@ -751,7 +753,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
   const filteredUsers = useMemo(() => {
     const needle = normalizeText(usersSearch || query);
     return users.filter((user) => {
-      const matchesText = !needle || `${user.username} ${user.fullName} ${user.email} ${user.role}`.toLowerCase().includes(needle);
+      const matchesText = !needle || `${user.username} ${user.fullName} ${user.email} ${roleLabel(user.role)}`.toLowerCase().includes(needle);
       const matchesRole = usersRoleFilter === "all" || user.role === usersRoleFilter;
       const matchesStatus = usersStatusFilter === "all" || user.status === usersStatusFilter;
       return matchesText && matchesRole && matchesStatus;
@@ -761,7 +763,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
   const pickerUsers = useMemo(() => {
     const needle = normalizeText(userPickerSearch);
     if (!needle) return users;
-    return users.filter((user) => normalizeText(`${user.fullName} ${user.username} ${user.role}`).includes(needle));
+    return users.filter((user) => normalizeText(`${user.fullName} ${user.username} ${roleLabel(user.role)}`).includes(needle));
   }, [users, userPickerSearch]);
 
   const filteredModuleGroups = useMemo(() => {
@@ -1037,7 +1039,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
     }
     const nextStatus = target.status === "active" ? "inactive" : "active";
     if (target.username === username) return showNotice("error", "لا يمكنك إيقاف حسابك الحالي");
-    if (target.role === "Master" && target.status === "active" && activeMasterCount(users) <= 1) return showNotice("error", "لا يمكن إيقاف آخر حساب Master فعال");
+    if (target.role === "Master" && target.status === "active" && activeMasterCount(users) <= 1) return showNotice("error", "لا يمكن إيقاف آخر حساب اداره عامه فعال");
     setBusy("user:status");
     try {
       await apiRequest(`/api/users/${encodeURIComponent(target.id)}/status`, { method: "PATCH", body: JSON.stringify({ status: nextStatus }) }, null);
@@ -1062,7 +1064,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       return showNotice("error", "تعذر تحديد المستخدم المطلوب حذفه، يرجى المحاولة مرة أخرى");
     }
     if (target.username === username) return showNotice("error", "لا يمكنك حذف حسابك الحالي");
-    if (target.role === "Master" && target.status === "active" && activeMasterCount(users) <= 1) return showNotice("error", "لا يمكن حذف آخر حساب Master فعال");
+    if (target.role === "Master" && target.status === "active" && activeMasterCount(users) <= 1) return showNotice("error", "لا يمكن حذف آخر حساب اداره عامه فعال");
     setBusy("user:delete");
     try {
       await apiRequest(`/api/users/${encodeURIComponent(target.id)}`, { method: "DELETE" }, null);
@@ -1127,18 +1129,18 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
   const saveRolePermissions = async () => {
     if (!selectedRole) return;
     const isMasterRole = selectedRole.name === "Master";
-    if (isMasterRole && !masterProtectedPermissions.every((key) => roleDraft.includes(key))) return showNotice("error", "لا يمكن إزالة صلاحيات الإدارة الأساسية من دور Master");
-    if (!isMasterRole && roleDraft.includes("users.resetAllPasswords")) return showNotice("error", "صلاحية إعادة تعيين كل كلمات المرور محمية لدور Master فقط");
+    if (isMasterRole && !masterProtectedPermissions.every((key) => roleDraft.includes(key))) return showNotice("error", "لا يمكن إزالة صلاحيات الإدارة الأساسية من دور اداره عامه");
+    if (!isMasterRole && roleDraft.includes("users.resetAllPasswords")) return showNotice("error", "صلاحية إعادة تعيين كل كلمات المرور محمية لدور اداره عامه فقط");
     setBusy("role:save");
     try {
       await apiRequest(`/api/roles/${encodeURIComponent(selectedRole.id)}`, {
         method: "PATCH",
         body: JSON.stringify({ permissions: roleDraft }),
       }, null);
-      persistRoles(roles.map((item) => (item.id === selectedRole.id ? { ...item, permissions: roleDraft, updatedAt: new Date().toISOString() } : item)));
+      persistRoles(sortRoles(roles).map((item) => (item.id === selectedRole.id ? { ...item, permissions: roleDraft, updatedAt: new Date().toISOString() } : item)));
       onAudit("ROLE_PERMISSIONS_CHANGED", "roles", selectedRole.id, { permissions: selectedRole.permissions }, { permissions: roleDraft });
       setRoleDirty(false);
-      showNotice("success", `تم حفظ صلاحيات دور ${selectedRole.name}`);
+      showNotice("success", `تم حفظ صلاحيات دور ${roleLabel(selectedRole.name)}`);
     } catch (error: unknown) {
       showNotice("error", error instanceof Error ? error.message : "تعذر حفظ صلاحيات الدور");
     } finally {
@@ -1148,14 +1150,14 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
 
   const saveRoleMeta = async (patch: { description?: string; status?: "active" | "inactive" }) => {
     if (!selectedRole) return;
-    if (selectedRole.name === "Master" && patch.status === "inactive") return showNotice("error", "لا يمكن إيقاف دور Master");
+    if (selectedRole.name === "Master" && patch.status === "inactive") return showNotice("error", "لا يمكن إيقاف دور اداره عامه");
     setBusy("role:meta");
     try {
       await apiRequest(`/api/roles/${encodeURIComponent(selectedRole.id)}`, {
         method: "PATCH",
         body: JSON.stringify({ description: patch.description ?? selectedRole.description, status: patch.status ?? selectedRole.status }),
       }, null);
-      persistRoles(roles.map((item) => (item.id === selectedRole.id ? { ...item, ...patch, updatedAt: new Date().toISOString() } : item)));
+      persistRoles(sortRoles(roles).map((item) => (item.id === selectedRole.id ? { ...item, ...patch, updatedAt: new Date().toISOString() } : item)));
       onAudit("ROLE_UPDATED", "roles", selectedRole.id, { description: selectedRole.description, status: selectedRole.status }, patch);
       showNotice("success", "تم تحديث بيانات الدور");
     } catch (error: unknown) {
@@ -1242,7 +1244,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       const needle = normalizeText(query);
       if (!needle) return -1;
       if (id === "users") return filteredUsers.length;
-      if (id === "roles") return roles.filter((item) => `${item.name} ${item.description}`.toLowerCase().includes(needle)).length;
+      if (id === "roles") return roles.filter((item) => `${roleLabel(item.name)} ${item.description}`.toLowerCase().includes(needle)).length;
       if (id === "departments") {
         return [...Object.entries(WORKER_DEPARTMENT_LABELS), ...QUEUE_CHANNELS.map((channel) => [channel.id, channel.label] as [string, string])].filter(([, label]) => label.toLowerCase().includes(needle)).length;
       }
@@ -1251,7 +1253,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       if (id === "finance") return PAYMENT_METHODS.filter((item) => item.label.toLowerCase().includes(needle)).length;
       if (id === "security") return (auditRows || []).filter((item) => `${AUDIT_ACTION_LABELS[item.action] || item.action} ${item.entity_type || ""}`.toLowerCase().includes(needle)).length;
       if (id === "adminMail") return "بريد المسؤول استعادة كلمة المرور الأمان".includes(needle) ? 1 : 0;
-      if (id === "overview") return users.filter((item) => `${item.username} ${item.fullName} ${item.role}`.toLowerCase().includes(needle)).length + roles.filter((item) => `${item.name} ${item.description}`.toLowerCase().includes(needle)).length;
+      if (id === "overview") return users.filter((item) => `${item.username} ${item.fullName} ${item.role}`.toLowerCase().includes(needle)).length + roles.filter((item) => `${roleLabel(item.name)} ${item.description}`.toLowerCase().includes(needle)).length;
       return 0;
     },
     [query, filteredUsers, roles, users, workers, machines, auditRows, parties],
@@ -1280,10 +1282,10 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
             </div>
             <div>
               <span className="muted">الدور</span>
-              <strong>{role}</strong>
+              <strong>{roleLabel(role)}</strong>
             </div>
           </div>
-          <p className="muted">إدارة المستخدمين والأدوار متاحة لدور Master فقط.</p>
+          <p className="muted">إدارة المستخدمين والأدوار متاحة لدور اداره عامه فقط.</p>
         </section>
         <section className="settings-card">{accountPanel}</section>
       </div>
@@ -1304,7 +1306,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       { label: "إجمالي المستخدمين", value: users.length, icon: Users, tone: "blue" },
       { label: "حسابات مفعلة", value: activeUsers, icon: Check, tone: "green" },
       { label: "حسابات موقوفة", value: inactiveUsers, icon: Ban, tone: "gray" },
-      { label: "حسابات Master فعالة", value: activeMasterCount(users), icon: ShieldCheck, tone: "violet" },
+      { label: "حسابات اداره عامه فعالة", value: activeMasterCount(users), icon: ShieldCheck, tone: "violet" },
       { label: "الأدوار", value: roles.length, icon: KeyRound, tone: "amber" },
       { label: "العمال المسجلون", value: workers === null ? "—" : activeWorkers, icon: Factory, tone: "blue" },
       { label: "الماكينات المعتمدة", value: machines === null ? "—" : activeMachines, icon: Cpu, tone: "green" },
@@ -1376,9 +1378,9 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
         </label>
         <select value={usersRoleFilter} onChange={(event) => setUsersRoleFilter(event.target.value)}>
           <option value="all">كل الأدوار</option>
-          {roles.map((item) => (
+          {sortRoles(roles).map((item) => (
             <option key={item.id} value={item.name}>
-              {item.name}
+              {roleLabel(item.name)}
             </option>
           ))}
         </select>
@@ -1415,7 +1417,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
                         <div className="settings-user-username">{user.username}</div>
                       </div>
                     </td>
-                    <td>{user.role}</td>
+                    <td>{roleLabel(user.role)}</td>
                     <td>
                       <div className="settings-inline">
                         <StatusBadge status={user.status} />
@@ -1452,7 +1454,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
                             type="button"
                             className="ghost-btn compact"
                             disabled={isSelf || isLastMaster}
-                            title={isLastMaster ? "لا يمكن إيقاف آخر حساب Master فعال" : isSelf ? "لا يمكنك إيقاف حسابك" : undefined}
+                            title={isLastMaster ? "لا يمكن إيقاف آخر حساب اداره عامه فعال" : isSelf ? "لا يمكنك إيقاف حسابك" : undefined}
                             onClick={() => setConfirm({ kind: "status", payload: user })}
                           >
                             {user.status === "active" ? "إيقاف" : "تفعيل"}
@@ -1463,7 +1465,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
                             type="button"
                             className="primary-btn compact danger"
                             disabled={isSelf || isLastMaster}
-                            title={isLastMaster ? "لا يمكن حذف آخر حساب Master فعال" : isSelf ? "لا يمكنك حذف حسابك" : undefined}
+                            title={isLastMaster ? "لا يمكن حذف آخر حساب اداره عامه فعال" : isSelf ? "لا يمكنك حذف حسابك" : undefined}
                             onClick={() => setConfirm({ kind: "deleteUser", payload: user })}
                           >
                             <Trash2 size={16} />
@@ -1499,7 +1501,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
         </div>
         <div className="settings-role-layout">
           <div className="settings-role-list">
-            {roles.map((item) => (
+            {sortRoles(roles).map((item) => (
               <button
                 type="button"
                 key={item.id}
@@ -1514,7 +1516,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
                 }}
               >
                 <div>
-                  <strong>{item.name}</strong>
+                  <strong>{roleLabel(item.name)}</strong>
                   <span className="muted">{item.description || "بدون وصف"}</span>
                 </div>
                 <div className="settings-inline">
@@ -1531,7 +1533,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
               <>
                 <div className="settings-editor-head">
                   <div>
-                    <h3>{selectedRole.name}</h3>
+                    <h3>{roleLabel(selectedRole.name)}</h3>
                     <p className="muted">{roleDraft.length} من {allPermissionKeys.length} صلاحية</p>
                   </div>
                   <div className="settings-row-actions">
@@ -1548,7 +1550,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
                     ) : null}
                   </div>
                 </div>
-                {selectedRole.name === "Master" ? <div className="settings-alert info"><ShieldCheck size={18} /><span>دور Master محمي: لا يمكن إزالة صلاحيات الإدارة الأساسية.</span></div> : null}
+                {selectedRole.name === "Master" ? <div className="settings-alert info"><ShieldCheck size={18} /><span>دور اداره عامه محمي: لا يمكن إزالة صلاحيات الإدارة الأساسية.</span></div> : null}
                 <div className="settings-toolbar">
                   <label className="settings-search">
                     <Search size={18} />
@@ -1686,7 +1688,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
                     <span className="badge badge-violet">{channel.permission}</span>
                   </td>
                   <td>
-                    {granting.length === 0 ? <span className="muted">لا يوجد</span> : granting.map((item) => <span className="badge badge-gray" key={item.id}>{item.name}</span>)}
+                    {granting.length === 0 ? <span className="muted">لا يوجد</span> : granting.map((item) => <span className="badge badge-gray" key={item.id}>{roleLabel(item.name)}</span>)}
                   </td>
                 </tr>
               );
@@ -1838,7 +1840,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       <div className="settings-card-head">
         <div>
           <h2>بريد المسؤول</h2>
-          <p className="muted">عند نسيان كلمة المرور يُرسل كود التحقق إلى هذا البريد، ثم يدخل المستخدم الكود في صفحة الدخول. هذا الإعداد متاح لحساب Master فقط.</p>
+          <p className="muted">عند نسيان كلمة المرور يُرسل كود التحقق إلى هذا البريد، ثم يدخل المستخدم الكود في صفحة الدخول. هذا الإعداد متاح لحساب اداره عامه فقط.</p>
         </div>
       </div>
       {!remote ? (
@@ -1977,9 +1979,9 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
             <label>
               الدور
               <select value={userForm.role} onChange={(event) => setUserForm((current) => ({ ...current, role: event.target.value }))}>
-                {roles.map((item) => (
+                {sortRoles(roles).map((item) => (
                   <option key={item.id} value={item.name}>
-                    {item.name}
+                    {roleLabel(item.name)}
                   </option>
                 ))}
               </select>
@@ -2092,7 +2094,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
 
       {confirm?.kind === "status" ? <ConfirmDialog title={confirm.payload.status === "active" ? "إيقاف المستخدم" : "تفعيل المستخدم"} message={`هل تريد ${confirm.payload.status === "active" ? "إيقاف" : "تفعيل"} حساب ${confirm.payload.username}؟`} confirmLabel={confirm.payload.status === "active" ? "إيقاف" : "تفعيل"} busy={busy === "user:status"} onConfirm={applyUserStatus} onCancel={() => setConfirm(null)} /> : null}
       {confirm?.kind === "deleteUser" ? <ConfirmDialog title="حذف المستخدم" message={`سيتم حذف حساب ${confirm.payload.username} نهائيًا. لا يمكن التراجع.`} confirmLabel="حذف" tone="danger" busy={busy === "user:delete"} onConfirm={removeUser} onCancel={() => setConfirm(null)} /> : null}
-      {confirm?.kind === "deleteRole" ? <ConfirmDialog title="حذف الدور" message={`سيتم حذف دور ${confirm.payload.name} نهائيًا.`} confirmLabel="حذف" tone="danger" busy={busy === "role:delete"} onConfirm={removeRole} onCancel={() => setConfirm(null)} /> : null}
+      {confirm?.kind === "deleteRole" ? <ConfirmDialog title="حذف الدور" message={`سيتم حذف دور ${roleLabel(confirm.payload.name)} نهائيًا.`} confirmLabel="حذف" tone="danger" busy={busy === "role:delete"} onConfirm={removeRole} onCancel={() => setConfirm(null)} /> : null}
       {confirm?.kind === "resetAll" ? <ConfirmDialog title="إعادة تعيين كل كلمات المرور" message="سيتم تغيير كلمة مرور جميع المستخدمين النشطين إلى كلمة المرور الافتراضية وتسجيل خروجك. سيتم طلب تأكيد إضافي." confirmLabel="متابعة" tone="danger" busy={busy === "reset-all"} onConfirm={resetAllPasswords} onCancel={() => setConfirm(null)} /> : null}
       {confirm?.kind === "discard" ? (
         <ConfirmDialog
@@ -2126,14 +2128,14 @@ function SecuritySummary({ users, username }: { users: SettingsUser[]; username:
   const mustChange = users.filter((user) => user.status === "active" && user.mustChangePassword).length;
   const items = [
     {
-      label: "حسابات Master فعالة",
+      label: "حسابات اداره عامه فعالة",
       value: activeMasters,
       danger: activeMasters <= 1,
-      hint: activeMasters <= 1 ? "لا يمكن حذف أو إيقاف آخر حساب Master" : "",
+      hint: activeMasters <= 1 ? "لا يمكن حذف أو إيقاف آخر حساب اداره عامه" : "",
     },
     { label: "مستخدمون بصلاحيات مخصصة", value: withOverrides, danger: false, hint: "" },
     { label: "حسابات عليها تغيير كلمة مرور", value: mustChange, danger: false, hint: "مستخدمون عليهم تغيير كلمة المرور عند أول دخول" },
-    { label: "دورك الحالي", value: users.find((user) => user.username === username)?.role || "-", danger: false, hint: "" },
+    { label: "دورك الحالي", value: roleLabel(users.find((user) => user.username === username)?.role || "-"), danger: false, hint: "" },
   ];
   return (
     <div className="settings-stat-grid">

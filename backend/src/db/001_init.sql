@@ -585,6 +585,7 @@ with default_permissions(name, description, permissions) as (
       'dashboard.view','orders.view','orders.edit','orders.print',
       'products.view','operation.view','operation.update','operation.upload','operation.print'
     ]::text[]),
+    ('Design', 'تصميم', array[]::text[]),
     ('Finish', 'Legacy finishing role', array[
       'orders.view','orders.edit','orders.print',
       'finishing.view','finishing.update','finishing.upload','finishing.print'
