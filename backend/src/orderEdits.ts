@@ -19,7 +19,7 @@ export const ORDER_EDIT_FIELDS: ReadonlyArray<readonly [string, string]> = [
   ["machine_name", "الماكينة"],
   ["worker_name", "العامل"],
   ["operation_methods", "طرق التشغيل"],
-  ["operation_attachments", "أمر الشغل / اللوجو"],
+  ["operation_attachments", "أمر الشغل / شكل توضيحي"],
   ["quantity", "العدد"],
   ["price", "السعر"],
   ["paid", "المدفوع"],

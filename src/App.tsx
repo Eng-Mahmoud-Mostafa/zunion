@@ -2572,7 +2572,7 @@ function historyValueText(field: string, value: unknown): string {
   if (field === "delivery_date") return formatDisplayDate(value) || "—";
   if (field === "draft") return value === true || value === "true" ? "نعم" : "لا";
   if (field === "operation_attachments" && Array.isArray(value)) {
-    return value.map((item: { method?: string; workOrder?: boolean; logo?: boolean }) => [item.method, item.workOrder ? "أمر شغل" : "", item.logo ? "لوجو" : ""].filter(Boolean).join(" · ")).join(" | ") || "—";
+    return value.map((item: { method?: string; workOrder?: boolean; logo?: boolean }) => [item.method, item.workOrder ? "أمر شغل" : "", item.logo ? "شكل توضيحي" : ""].filter(Boolean).join(" · ")).join(" | ") || "—";
   }
   if (Array.isArray(value)) return value.map((item) => String(item)).join("، ") || "—";
   if (typeof value === "object") return JSON.stringify(value);
@@ -2613,7 +2613,7 @@ function OrderHistoryDialog({ order, onClose }: { order: Order; onClose: () => v
                     <div className="order-history-meta"><strong>{edit.editor_name || "مستخدم غير معروف"}</strong><span>{formatDateTimeCairo(edit.created_at)}</span></div>
                     <ul>
                       {edit.changes.map((change) => (
-                        <li key={change.field}><span className="order-history-field">{change.label}:</span> <span className="order-history-from">{historyValueText(change.field, change.from)}</span> ← <span className="order-history-to">{historyValueText(change.field, change.to)}</span></li>
+                        <li key={change.field}><span className="order-history-field">{change.field === "operation_attachments" ? "أمر الشغل / شكل توضيحي" : change.label}:</span> <span className="order-history-from">{historyValueText(change.field, change.from)}</span> ← <span className="order-history-to">{historyValueText(change.field, change.to)}</span></li>
                       ))}
                     </ul>
                   </li>
@@ -2701,7 +2701,7 @@ function OrderDetailsExtras({ order }: { order: Order }) {
                 <div className="od-hist-meta"><strong>{edit.editor_name || "مستخدم غير معروف"}</strong><span>{formatDateTimeCairo(edit.created_at)}</span></div>
                 <ul>
                   {edit.changes.map((change) => (
-                    <li key={change.field}><span className="od-hist-field">{change.label}:</span> <span className="od-hist-from">{historyValueText(change.field, change.from)}</span> ← <span className="od-hist-to">{historyValueText(change.field, change.to)}</span></li>
+                    <li key={change.field}><span className="od-hist-field">{change.field === "operation_attachments" ? "أمر الشغل / شكل توضيحي" : change.label}:</span> <span className="od-hist-from">{historyValueText(change.field, change.from)}</span> ← <span className="od-hist-to">{historyValueText(change.field, change.to)}</span></li>
                   ))}
                 </ul>
               </li>
@@ -2720,7 +2720,7 @@ function OrderDetailsExtras({ order }: { order: Order }) {
 /**
  * Redesigned read-only order-details view: header + prominent order number, a
  * compact info grid with the QR code beside it, then التفاصيل, طريقة التشغيل, and
- * the أمر الشغل / أمر اللوجو attachment panels, with سجل التعديلات in a collapsible
+ * the أمر الشغل / شكل توضيحي attachment panels, with سجل التعديلات in a collapsible
  * section. Shown in place of the form while viewing a saved order; editing still
  * uses the form via the تعديل button.
  */
@@ -2761,7 +2761,7 @@ function OrderDetailsReadView({ order, canEdit, onEdit, onPrint, onViewImage }: 
 
   const items = order.operationItems || [];
   const workImages = items.filter((i) => i.workOrderImage).map((i) => ({ src: i.workOrderImage, name: i.workOrderFileName || "أمر الشغل", method: i.method }));
-  const logoImages = items.filter((i) => i.logoImage).map((i) => ({ src: i.logoImage, name: i.logoFileName || "أمر اللوجو", method: i.method }));
+  const logoImages = items.filter((i) => i.logoImage).map((i) => ({ src: i.logoImage, name: i.logoFileName || "شكل توضيحي", method: i.method }));
   const methods = items.map((i) => i.method.trim()).filter(Boolean);
   const editCount = history ? history.edits.length : (order.edit_count ?? 0);
   const lastEdit = history?.edits[0];
@@ -2848,7 +2848,7 @@ function OrderDetailsReadView({ order, canEdit, onEdit, onPrint, onViewImage }: 
 
       <div className="odv-attachments">
         {attachPanel("أمر الشغل", workImages, "أمر الشغل")}
-        {attachPanel("أمر اللوجو", logoImages, "أمر اللوجو")}
+        {attachPanel("شكل توضيحي", logoImages, "شكل توضيحي")}
       </div>
       {workPreview && createPortal(
         previewSize === "minimized" ? (
@@ -2885,7 +2885,7 @@ function OrderDetailsReadView({ order, canEdit, onEdit, onPrint, onViewImage }: 
                     <div className="od-hist-meta"><strong>{edit.editor_name || "مستخدم غير معروف"}</strong><span>{formatDateTimeCairo(edit.created_at)}</span></div>
                     <ul>
                       {edit.changes.map((change) => (
-                        <li key={change.field}><span className="od-hist-field">{change.label}:</span> <span className="od-hist-from">{historyValueText(change.field, change.from)}</span> ← <span className="od-hist-to">{historyValueText(change.field, change.to)}</span></li>
+                        <li key={change.field}><span className="od-hist-field">{change.field === "operation_attachments" ? "أمر الشغل / شكل توضيحي" : change.label}:</span> <span className="od-hist-from">{historyValueText(change.field, change.from)}</span> ← <span className="od-hist-to">{historyValueText(change.field, change.to)}</span></li>
                       ))}
                     </ul>
                   </li>
@@ -3260,7 +3260,7 @@ function OrderDetailsDrawer({ open, onClose, order, customers, setOrders, sessio
   const op = normalizedOperationStatus(order.operation_status);
   const fn = normalizedFinishingStatus(order.finishing_status);
   const operationItems = order.operationItems || [];
-  const logoImages = operationItems.filter((i) => i.logoImage).map((i) => ({ src: i.logoImage, name: i.logoFileName || "لوجو", method: i.method }));
+  const logoImages = operationItems.filter((i) => i.logoImage).map((i) => ({ src: i.logoImage, name: i.logoFileName || "شكل توضيحي", method: i.method }));
   const workImages = operationItems.filter((i) => i.workOrderImage).map((i) => ({ src: i.workOrderImage, name: i.workOrderFileName || "أمر شغل", method: i.method }));
   const hasImages = logoImages.length > 0 || workImages.length > 0;
 
@@ -3342,7 +3342,7 @@ function OrderDetailsDrawer({ open, onClose, order, customers, setOrders, sessio
               {logoImages.map((img, i) => (
                 <div key={`l${i}`} className="od-file-card">
                   <div className="od-file-preview"><AttachmentImage src={img.src} alt={img.name} /></div>
-                  <div className="od-file-info"><span className="od-file-name">{img.name}</span><span className="od-file-type">لوجو - {img.method}</span></div>
+                  <div className="od-file-info"><span className="od-file-name">{img.name}</span><span className="od-file-type">شكل توضيحي - {img.method}</span></div>
                   <a href={img.src} download={img.name} className="cd-action-btn" style={{ justifyContent: "center" }}><Truck size={12} /> تحميل</a>
                 </div>
               ))}
@@ -5211,7 +5211,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
           <ImageInputWithClipboard
             large
             pasteOnly
-            label="أمر اللوجو"
+            label="شكل توضيحي"
             error={index === 0 ? errors.logoImage : ""}
             value={item.logoImage}
             fileName={item.logoFileName}
@@ -5223,7 +5223,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
             onPaste={() => pasteFromClipboard(index, "logoImage")}
             onRemove={() => removeOperationAttachment(index, "logoImage")}
             onDropFile={(file) => setOperationAttachment(index, "logoImage", file)}
-            onView={onViewImage ? () => onViewImage(item.logoImage, `أمر اللوجو${form.order_number ? ` · ${form.order_number}` : ""}`) : undefined}
+            onView={onViewImage ? () => onViewImage(item.logoImage, `شكل توضيحي${form.order_number ? ` · ${form.order_number}` : ""}`) : undefined}
             disabled={readOnly}
           />
         </div>
