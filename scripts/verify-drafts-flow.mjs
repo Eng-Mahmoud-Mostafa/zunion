@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 // End-to-end check for the "حفظ مؤقت" (drafts) flow + send-to-production behaviour.
 // Seeds one normal order + one draft, mocks the backend API via fetch interception,
 // then drives the real UI with CDP.
@@ -5,6 +6,7 @@ import { launch, connect, evaluate, shot, cleanup } from "./cdp.mjs";
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:5195";
 const OUT = process.env.OUT_DIR || `${process.env.TEMP}\\zunion-shots`;
+mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const DRAFT_ID = "seed-draft-1";
@@ -47,10 +49,19 @@ const SEED = `
       const url = typeof input === "string" ? input : (input && input.url) || "";
       const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
       const json = (obj, status) => new Response(JSON.stringify(obj), { status: status || 200, headers: { "Content-Type": "application/json" } });
+      if (url.indexOf("/api/production/embroidery/queue") !== -1 && method === "GET") {
+        const writes = JSON.parse(sessionStorage.getItem("draft-flow-writes") || "[]");
+        const latest = new Map();
+        for (const write of writes) latest.set(write.body.id || write.url.split('/').pop(), write.body);
+        return json({ revision: 0, orders: [...latest].filter(([, row]) => row.draft === false && row.workStage === "operation").map(([id, row]) => ({ ...row, id, order_number: id === "${DRAFT_ID}" ? "${DRAFT_NUM}" : "${NORMAL_NUM}", work_stage: row.workStage })) });
+      }
       if (url.indexOf("/api/orders") !== -1) {
         if (method === "GET") return json({ message: "offline mock" }, 503);
         let body = {};
         try { body = JSON.parse((init && init.body) || "{}"); } catch (e) {}
+        const writes = JSON.parse(sessionStorage.getItem("draft-flow-writes") || "[]");
+        writes.push({ url, method, body });
+        sessionStorage.setItem("draft-flow-writes", JSON.stringify(writes));
         return json({ id: body.id || "srv-id", order_number: body.order_number || "" }, 200);
       }
       if (url.indexOf("/api/uploads") !== -1) return json({ url: "https://cdn.example.com/uploaded.jpg" }, 200);
@@ -150,6 +161,11 @@ try {
   check("after send stayed on أوردر جديد", afterSend.heading === "أوردر جديد", afterSend.heading);
   check("success banner shown", afterSend.banner.some((b) => b.includes("تم حفظ الأوردر وإرساله للتشغيل بنجاح")), afterSend.banner);
   await shot(cdp, `${OUT}\\draft-sent.png`);
+
+  const submissions = await ev(`JSON.parse(sessionStorage.getItem('draft-flow-writes') || '[]')`);
+  const sentIndex = submissions.findIndex(write => write.body.draft === false && write.body.workStage === 'operation');
+  check("production send persisted", sentIndex >= 0);
+  check("navigation never converts submitted order back to draft", sentIndex >= 0 && !submissions.slice(sentIndex + 1).some(write => write.body.draft === true));
 
   // Draft removed from drafts page.
   await clickSubitem("حفظ مؤقت");

@@ -4508,6 +4508,8 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
   const latestFormRef = useRef(form);
   latestFormRef.current = form;
   const draftSaveRef = useRef<Promise<boolean> | null>(null);
+  // Submitted orders must never be converted back into drafts by navigation.
+  const submittedOrderIdsRef = useRef(new Set<string>());
   const pendingAttachmentsRef = useRef(0);
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
@@ -4961,12 +4963,14 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
       setSaving(true);
       setSaveError("");
       try {
+        submittedOrderIdsRef.current.add(order.id);
         const saved = await done(order);
         if (saved && saved.order_number) {
           setForm((current) => calculate({ ...current, id: saved.id, order_number: saved.order_number, order_status: saved.order_status || current.order_status, updated_at: new Date().toISOString() }));
         }
         baselineRef.current = null;
       } catch (error) {
+        submittedOrderIdsRef.current.delete(order.id);
         setSaveError(error instanceof Error ? error.message : "تعذر حفظ الأوردر. حاول مرة أخرى.");
         setSaving(false);
         return;
@@ -4986,6 +4990,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     setSaveError("");
     setDraftNotice("");
     try {
+      submittedOrderIdsRef.current.add(order.id);
       const saved = await (onSendToProduction ?? onSave)(order);
       if (saved && saved.order_number) {
         setForm((current) => calculate({ ...current, id: saved.id, order_number: saved.order_number, order_status: saved.order_status || "في التشغيل", updated_at: new Date().toISOString() }));
@@ -5011,6 +5016,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
       const img = document.querySelectorAll('.image-clipboard-field .upload-preview, .image-clipboard-field img');
       img.forEach((el) => el.remove());
     } catch (error) {
+      submittedOrderIdsRef.current.delete(order.id);
       setSaveError(error instanceof Error ? error.message : "تعذر حفظ الأوردر وإرساله للتشغيل. حاول مرة أخرى.");
       setSaving(false);
       return;
@@ -5098,6 +5104,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
       // Let React commit an attachment that finished processing in this tick.
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const snapshot = latestFormRef.current;
+      if (submittedOrderIdsRef.current.has(snapshot.id)) return true;
       const serialized = JSON.stringify(snapshot);
       if (serialized === baselineRef.current) return true;
       const now = new Date().toISOString();
