@@ -98,14 +98,22 @@ export async function refreshAuthorization(
       status: 401,
     });
   }
+  let authority=profile;
+  if(session.authSource==='local'&&config.supabaseUrl&&config.supabaseServiceKey){
+    const matched=await rest<Profile>(`users_profile?email=eq.${encodeURIComponent(profile.email)}&select=id,email,username,full_name,role,is_active,permission_overrides&limit=1`);
+    if(matched[0]){
+      if(matched[0].is_active!==true)throw Object.assign(new Error('انتهت الجلسة. سجل الدخول مرة أخرى'),{status:401});
+      authority=matched[0];
+    }
+  }
   return {
     ...session,
     authSource:session.authSource==='local'?'local':config.supabaseUrl&&config.supabaseServiceKey?'supabase':'local',
     userId: profile.id,
-    role: profile.role,
+    role: authority.role,
     username: profile.username,
     fullName: profile.full_name,
-    permissions: await permissionsForProfile(profile),
+    permissions: await permissionsForProfile(authority),
   };
 }
 

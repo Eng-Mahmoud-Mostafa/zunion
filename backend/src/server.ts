@@ -367,7 +367,17 @@ async function supabaseRest<T>(path: string, init: RequestInit = {}): Promise<T>
   return response.status === 204 ? ([] as T) : response.json() as Promise<T>;
 }
 
+// Existing backend credentials remain authoritative for accounts that have them.
+// This is a deterministic store selection, never a retry after a wrong password.
+async function existingCredentialProfile(identifier:string){
+ const {rows}=await query<AppUser>(`select id,username,full_name,email,role::text as role,password_hash,password_salt,is_active,must_change_password,token_version,permission_overrides
+ from users where (lower(username)=lower($1) or lower(email)=lower($1) or lower(email)=lower($1||'@zunion.local'))
+ and password_hash is not null and password_salt is not null limit 1`,[identifier]);
+ return rows[0]?{...rows[0],source:'local' as const}:null;
+}
 async function loadProfile(username: string) {
+  const existing=await existingCredentialProfile(username);
+  if(existing)return existing;
   if (config.supabaseUrl && config.supabaseServiceKey) {
     try {
       const rows = await supabaseRest<AppUser[]>(`users_profile?username=eq.${encodeURIComponent(username)}&select=*`);
@@ -397,6 +407,8 @@ async function loadProfile(username: string) {
 
 async function findProfileByEmail(identifier: string) {
   const value = identifier.trim().toLowerCase();
+  const existing=await existingCredentialProfile(value);
+  if(existing)return existing;
   if (config.supabaseUrl && config.supabaseServiceKey) {
     try {
       const rows = await supabaseRest<AppUser[]>(
@@ -719,7 +731,7 @@ app.post("/api/auth/login", async (req, res) => {
   if (!profile || profile.is_active === false || ((config.nodeEnv==='production'||Boolean(process.env.VERCEL))&&profile.source==='seeded')) return res.status(401).json({ error: "اسم المستخدم أو كلمة المرور غير صحيحة." });
   if (!passwordValid(profile, parsed.data.password)) return res.status(401).json({ error: "اسم المستخدم أو كلمة المرور غير صحيحة." });
   const { session, maxAge } = await makeSession(profile, parsed.data.stayLoggedIn);
-  if (config.supabaseUrl && config.supabaseServiceKey && profile.id) {
+  if (profile.source==='supabase' && config.supabaseUrl && config.supabaseServiceKey && profile.id) {
     supabaseRest(`users_profile?id=eq.${encodeURIComponent(profile.id)}`, {
       method: "PATCH",
       body: JSON.stringify({ last_login_at: new Date().toISOString() }),
@@ -842,14 +854,14 @@ app.post("/api/auth/forgot-password", async (req, res) => {
   const username = profile.username.trim().toLowerCase();
   const code = otpCode();
   const codeHash = hashSecret(`${username}:${code}`);
-  if (config.supabaseUrl && config.supabaseServiceKey) {
+  if (profile.source==='supabase' && config.supabaseUrl && config.supabaseServiceKey) {
     try {
       await supabaseRest("password_reset_codes", {
         method: "POST",
         body: JSON.stringify([{ username, code_hash: codeHash, expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(), used: false }]),
       });
     } catch (error) {
-      console.warn("Supabase password_reset_codes insert failed; using secure cookie fallback.", error);
+      return res.status(503).json({error:"تعذر إنشاء كود التحقق. حاول مرة أخرى"});
     }
   } else {
     await query(
@@ -880,7 +892,7 @@ app.post("/api/auth/verify-reset-code", async (req, res) => {
   const username = profile.username.trim().toLowerCase();
   const codeHash = hashSecret(`${username}:${parsed.data.code}`);
 
-  if (config.supabaseUrl && config.supabaseServiceKey) {
+  if (profile.source==='supabase' && config.supabaseUrl && config.supabaseServiceKey) {
     try {
       const rows = await supabaseRest<Array<{ id: string }>>(
         `password_reset_codes?username=eq.${encodeURIComponent(username)}&code_hash=eq.${encodeURIComponent(codeHash)}&used=eq.false&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=id&order=created_at.desc&limit=1`,
@@ -889,7 +901,7 @@ app.post("/api/auth/verify-reset-code", async (req, res) => {
       return res.json({ ok: true });
     } catch (error) {
       console.warn("Supabase password_reset_codes verification failed; using secure cookie fallback.", error);
-      if (req.cookies?.zunion_password_code === codeHash) return res.json({ ok: true });
+      
       return res.status(401).json({ error: "كود التحقق غير صحيح أو انتهت صلاحيته." });
     }
   }
@@ -916,7 +928,7 @@ app.post("/api/auth/reset-password", async (req, res) => {
   const codeHash = hashSecret(`${username}:${parsed.data.code}`);
 
   let result = false;
-  if (config.supabaseUrl && config.supabaseServiceKey) {
+  if (profile.source==='supabase' && config.supabaseUrl && config.supabaseServiceKey) {
     try {
       const rows = await supabaseRest<Array<{ id: string }>>(
         `password_reset_codes?username=eq.${encodeURIComponent(username)}&code_hash=eq.${encodeURIComponent(codeHash)}&used=eq.false&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=id&order=created_at.desc&limit=1`,
@@ -927,7 +939,7 @@ app.post("/api/auth/reset-password", async (req, res) => {
       }
     } catch (error) {
       console.warn("Supabase password_reset_codes verification failed; using secure cookie fallback.", error);
-      result = req.cookies?.zunion_password_code === codeHash;
+      result = false;
     }
   } else {
     result = await tx(async (client) => {

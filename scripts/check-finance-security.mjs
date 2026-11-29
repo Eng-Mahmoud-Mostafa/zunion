@@ -55,6 +55,10 @@ const pgRole = {
   permissions: ["dailyAccounts.view", "expenses.create"],
 };
 const localProfile={...profile,id:'77777777-7777-4777-8777-777777777777',email:'local-only@test.invalid',username:'local-only'};
+localProfile.password_salt='isolated-local-salt';
+localProfile.password_hash=crypto.createHmac('sha256',process.env.COOKIE_SECRET).update(localProfile.password_salt+':existing-test-password').digest('hex');
+let failEmail=false;const recoveryEmails=[];
+globalThis.__sendRecoveryEmail=async(to,code)=>{if(failEmail)throw Error('injected email delivery failure');recoveryEmails.push({to,code});};
 const originalFetch = globalThis.fetch;
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -139,6 +143,8 @@ globalThis.fetch = async (input, init = {}) => {
 };
 globalThis.__financeQuery = async (sql, params = []) => {
   if (failDatabase) throw Error("injected database outage");
+  if(sql.includes('and password_hash is not null and password_salt is not null limit 1'))return {rows:[localProfile.username,localProfile.email].includes(params[0])?[localProfile]:[],rowCount:0};
+  if(sql.includes('from app_settings where key'))return {rows:[{value:'recovery@isolated.invalid'}],rowCount:1};
   if(sql.includes('insert into users (email, role, username, full_name)'))return {rows:[{id:localProfile.id,email:params[0],role:params[1],token_version:shadowTokenVersion}],rowCount:1};
   if(sql.includes('from users where id=$1 and email=$2 and password_hash'))return {rows:params[0]===localProfile.id&&params[1]===localProfile.email?[localProfile]:[],rowCount:1};
   if (
@@ -186,6 +192,8 @@ const bundle = await build({
     {
       name: "isolated-db",
       setup(b) {
+        b.onResolve({filter:/\/email\.js$/},()=>({path:'email',namespace:'isolated-email'}));
+        b.onLoad({filter:/.*/,namespace:'isolated-email'},()=>({contents:'export const sendVerificationEmail=(...args)=>globalThis.__sendRecoveryEmail(...args);'}));
         b.onResolve({ filter: /\/db\.js$/ }, () => ({
           path: "db",
           namespace: "test",
@@ -212,6 +220,7 @@ try {
     "utf8",
   ).match(/export const MAINTENANCE_DDL = `([\s\S]*?)`;/)[1];
   await db.exec(maintenance);
+  await db.exec('create table password_reset_codes(id uuid primary key default gen_random_uuid(),username text,code_hash text,expires_at timestamptz,used_at timestamptz,created_at timestamptz default now());');
   const {
     app,
     signAppSession,
@@ -283,6 +292,16 @@ try {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   const endpoint = "/api/finance/transactions";
+  const login=await request('/api/auth/login',{username:localProfile.username,password:'existing-test-password'},'');
+  assert.equal(login.status,200,'existing backend password works while Supabase is configured');
+  assert.equal((await login.json()).session.authSource,'local');
+  assert.equal((await request('/api/auth/login',{username:localProfile.username,password:'incorrect'},'')).status,401,'wrong password never retries a different credential store');
+  const recovery=await request('/api/auth/forgot-password',{username:localProfile.username},'');assert.equal(recovery.status,200);
+  assert.equal(recoveryEmails.length,1);assert.equal(recoveryEmails[0].to,'recovery@isolated.invalid');
+  assert.equal((await recovery.json()).devCode,undefined,'production never exposes recovery code');
+  assert.equal((await db.query('select count(*)::int n from password_reset_codes')).rows[0].n,1,'local credential recovery persists in backend');
+  assert.equal((await request('/api/auth/verify-reset-code',{username:localProfile.username,code:recoveryEmails[0].code},'')).status,200);
+  failEmail=true;assert.equal((await request('/api/auth/forgot-password',{username:localProfile.username},'')).status,500,'delivery failure cannot be reported as sent');failEmail=false;
   const input = {
     client_key: crypto.randomUUID(),
     transaction_type: "expense",
