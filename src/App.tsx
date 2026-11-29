@@ -1,3 +1,4 @@
+import { buildOrderPrintHtml } from "./lib/orderPrint";
 import { PopupWindowControls } from "./components/PopupWindowControls";
 import { roleLabel } from "../shared/roles";
 import FinanceReferenceDashboard from "./components/FinanceReferenceDashboard";
@@ -1171,91 +1172,25 @@ function labelDate(value: unknown): string {
   return normalizeDigitsToEnglish(raw);
 }
 
-/**
- * Dedicated 10×10 cm order label: the order's saved fields plus its QR code, laid
- * out RTL on a single 100mm × 100mm page with ~4mm margins. No logo. Long details
- * shrink to fit; if they still cannot fit legibly the preview shows a warning.
- */
+
+/** Print the order and its operating methods on A4 paper. */
 async function printOrderClean(order: Order) {
-  const qr = await orderQrPng(order, 320).catch(() => "");
-  const popup = window.open("", "_blank", "width=520,height=620");
-  const esc = escapeHtml;
-  const field = (label: string, value: string, ltr = false) =>
-    `<div class="f"><b>${esc(label)}</b><span${ltr ? ' class="ltr"' : ""}>${esc(value || "—")}</span></div>`;
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8" /><title>${esc(`ليبل الأوردر ${order.order_number}`)}</title>
-    <style>
-      @page{size:100mm 100mm;margin:4mm}
-      *{box-sizing:border-box}
-      html,body{margin:0;padding:0;background:#fff}
-      body{font-family:Tahoma,Arial,sans-serif;color:#000;direction:rtl}
-      .toolbar{padding:8px 10px;background:#f3f4f6;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-      .toolbar button{background:#ED1525;color:#fff;border:0;border-radius:7px;padding:8px 16px;font-weight:800;cursor:pointer}
-      .warn{display:none;color:#b42318;font-weight:800;font-size:12px}
-      .sheet{display:flex;justify-content:center;padding:10px;background:#e5e7eb}
-      /* The label is exactly the printable area: 100mm − 2×4mm = 92mm square. */
-      .label{width:92mm;height:92mm;overflow:hidden;background:#fff;color:#000;padding:0}
-      .hdr{margin-bottom:2mm}
-      .hdr-label{font-size:8pt;font-weight:800}
-      .hdr-num{font-size:17pt;font-weight:900;direction:ltr;unicode-bidi:embed;text-align:right;line-height:1.1}
-      .row{display:flex;gap:1.6mm;margin-bottom:1.6mm}
-      .f{flex:1;min-width:0;border:0.3mm solid #000;border-radius:1.4mm;padding:1mm 1.4mm}
-      .f b{display:block;font-size:7.5pt;font-weight:800;margin-bottom:0.4mm}
-      .f span{display:block;font-size:9.5pt;font-weight:700;overflow-wrap:anywhere;word-break:break-word}
-      .ltr{direction:ltr;unicode-bidi:embed}
-      .body{display:flex;gap:1.6mm;align-items:flex-start}
-      .details{flex:1;min-width:0;border:0.3mm solid #000;border-radius:1.4mm;padding:1.4mm;overflow:hidden}
-      .details b{display:block;font-size:8pt;font-weight:800;margin-bottom:0.8mm}
-      .details-text{font-size:9pt;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
-      .qr{flex:0 0 30mm;text-align:center}
-      .qr img{width:28mm;height:28mm;background:#fff}
-      .qr small{display:block;font-size:6.5pt;font-weight:700;margin-top:0.6mm}
-      @media print{.toolbar,.sheet{background:#fff !important}.toolbar{display:none}.sheet{padding:0}}
-    </style></head><body>
-    <div class="toolbar">
-      <button onclick="window.print()">طباعة الليبل</button>
-      <span class="warn" id="warn">⚠️ التفاصيل أطول من المساحة المتاحة وقد لا تظهر كاملة — اختصر النص أو قلّل التفاصيل.</span>
-    </div>
-    <div class="sheet">
-      <div class="label" id="label">
-        <div class="hdr"><div class="hdr-label">رقم الأوردر</div><div class="hdr-num">${esc(order.order_number || "—")}</div></div>
-        <div class="row">
-          ${field("تاريخ عمل الأوردر", labelDate(order.created_at))}
-          ${field("تاريخ التسليم", labelDate(order.delivery_date))}
-        </div>
-        <div class="row">
-          ${field("اسم العميل", order.client_name)}
-          ${field("كود العميل", order.client_code, true)}
-          ${field("طرف", order.source_person)}
-        </div>
-        <div class="row">
-          ${field("نوع الأوردر", order.order_type)}
-          ${field("اللون", order.color || "")}
-          ${field("العدد", order.quantity ? formatNumber(order.quantity) : "")}
-        </div>
-        <div class="body">
-          <div class="details"><b>التفاصيل</b><div class="details-text" id="dtext">${esc(order.details || "—")}</div></div>
-          <div class="qr">${qr ? `<img src="${qr}" alt="QR" />` : `<div style="font-size:8pt">لا يوجد رمز</div>`}</div>
-        </div>
-      </div>
-    </div>
-    <script>
-      (function(){
-        var label=document.getElementById('label');
-        var dtext=document.getElementById('dtext');
-        var warn=document.getElementById('warn');
-        function overflowing(){ return label.scrollHeight > label.clientHeight + 1; }
-        var size=9;
-        // Shrink details to fit; warn if it still overflows at the minimum legible size.
-        while(overflowing() && size>6.5){ size-=0.5; dtext.style.fontSize=size+'pt'; }
-        if(overflowing() && warn){ warn.style.display='inline'; }
-      })();
-    </script>
-    </body></html>`;
-  if (!popup) {
-    window.print();
-    return;
-  }
-  popup.document.write(html);
+  // Open while handling the click, before awaiting image/QR preparation.
+  const popup = window.open("", "_blank", "width=920,height=1000");
+  if (!popup) return;
+  popup.document.write('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>طباعة الأوردر</title><body>جارٍ تجهيز الأوردر للطباعة…</body></html>');
+  popup.document.close();
+  const [qr, operationItems] = await Promise.all([
+    orderQrPng(order, 320).catch(() => ""),
+    Promise.all((order.operationItems || []).map(async item => ({
+      ...item,
+      workOrderImage: await printableImageSource(item.workOrderImage),
+      logoImage: await printableImageSource(item.logoImage),
+    }))),
+  ]);
+  if (popup.closed) return;
+  popup.document.open();
+  popup.document.write(buildOrderPrintHtml({ ...order, operationItems }, qr));
   popup.document.close();
   popup.focus();
 }

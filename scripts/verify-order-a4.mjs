@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import QRCode from 'qrcode';
+import {createServer} from 'node:http';
+import {mkdtempSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {launch,connect,evaluate,cleanup} from './cdp.mjs';
+const require=createRequire(import.meta.url);
+const {build}=require('../backend/node_modules/esbuild');
+const bundle=await build({entryPoints:['src/lib/orderPrint.ts'],bundle:true,format:'esm',platform:'node',write:false});
+const {buildOrderPrintHtml}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const out=mkdtempSync(join(tmpdir(),'zunion-a4-'));
+const picture='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#eee"/><rect x="40" y="40" width="520" height="720" fill="white" stroke="#333"/><text x="300" y="380" font-size="48" text-anchor="middle">WORK ORDER</text></svg>').toString('base64');
+const logo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="#eee"/><text x="300" y="160" font-size="60" text-anchor="middle">LOGO</text></svg>').toString('base64');
+const base={order_number:'00057',created_at:'2026-11-29',delivery_date:'2026-12-04',client_name:'عميل الاختبار',client_code:'C-0001',source_person:'المصنع',order_type:'تطريز',color:'كحلي',quantity:250,details:'تفاصيل الأوردر والتشغيل، مع الحفاظ على وضوح الصور والنص.'};
+const qr=await QRCode.toDataURL('https://zunion.vercel.app/api/orders/test/qr',{width:320});
+const server=createServer((req,res)=>{const count=Number(req.url.slice(1))||1;const order={...base,details:count===9?'تفاصيل طويلة لا يجب إخفاؤها. '.repeat(900)+' END-OF-DETAILS':base.details,operationItems:Array.from({length:count===9?4:count},(_,i)=>({method:['صدر','ظهر','كم يمين','كم شمال'][i],workOrderImage:picture,logoImage:logo}))};res.setHeader('Content-Type','text/html; charset=utf-8');res.end(buildOrderPrintHtml(order,qr));});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+let child,cdp;
+try{
+ const launched=await launch();child=launched.child;cdp=await connect(launched.target.webSocketDebuggerUrl);await cdp.send('Page.enable');await cdp.send('Runtime.enable');
+ for(const count of [1,2,4,9]){
+  await cdp.send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/${count}`});
+  for(let i=0;i<50&&!await evaluate(cdp,`!!window.printReady`);i++)await new Promise(r=>setTimeout(r,50));
+  await evaluate(cdp,'window.printReady.then(()=>true)');
+  assert.equal(await evaluate(cdp,'document.querySelectorAll(".operation").length'),count===9?4:count);
+  await cdp.send('Emulation.setEmulatedMedia',{media:'print'});
+  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".operation")).every(e=>e.scrollWidth<=e.clientWidth+1)'),true);
+  const pdf=await cdp.send('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false});
+  const path=join(out,`order-${count}.pdf`);writeFileSync(path,Buffer.from(pdf.data,'base64'));
+  const info=spawnSync('pdfinfo',[path],{encoding:'utf8'});assert.equal(info.status,0,info.stderr);
+  const pages=Number(info.stdout.match(/Pages:\s+(\d+)/)[1]);
+  assert.match(info.stdout,/A4/);
+  if(count!==9)assert.equal(pages,1,`${count} methods should share one A4 sheet`);
+  else{assert(pages>1);const text=spawnSync('python',['-c','import sys; from pypdf import PdfReader; print("".join(p.extract_text() for p in PdfReader(sys.argv[1]).pages).encode("ascii", "ignore").decode())',path],{encoding:'utf8'});assert(text.stdout.includes('END-OF-DETAILS'));}
+  console.log(`PASS ${count===9?'long details':count+' methods'}: A4, ${pages} page(s), all methods present, no horizontal clipping`);
+ }
+ console.log('PDF previews: '+out);
+}finally{cdp?.close();if(child)await cleanup(child);await new Promise(resolve=>server.close(resolve));}
