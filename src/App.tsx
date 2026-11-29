@@ -4427,7 +4427,7 @@ function OrderSearchModal({ open, onClose, onSelectOrder }: { open: boolean; onC
   );
 }
 
-function OrderForm({ initial, startAsDraft = false, customers = [], products = [], parties = [], canAddProduct = false, canManageParties = false, onAddProduct, onCreateParty, onUpdateParty, onCancel, onOpenOrder, onSave, onSaveDraft, onSendToProduction, readOnly: readOnlyProp = false, canEdit = false, onViewImage, onPrint, closeSaveMode = "save", onDirtyChange, registerActions, onRetryDraftNavigation }: { initial?: Order; startAsDraft?: boolean; customers?: Customer[]; products?: Product[]; parties?: Party[]; canAddProduct?: boolean; canManageParties?: boolean; onAddProduct?: () => void; onCreateParty?: (name: string) => Promise<void> | void; onUpdateParty?: (id: string, changes: { name?: string; active?: boolean }) => Promise<void> | void; onCancel?: () => void; onOpenOrder?: (order: Order) => void; onSave: (order: Order) => void | Promise<Order | void>; onSaveDraft?: (order: Order) => void | Promise<Order | void>; onSendToProduction?: (order: Order) => void | Promise<Order | void>; readOnly?: boolean; canEdit?: boolean; onViewImage?: (src: string, title: string) => void; onPrint?: (order: Order) => void; tabId?: string; closeSaveMode?: "draft" | "save"; onDirtyChange?: (dirty: boolean) => void; registerActions?: (actions: { saveForClose: () => Promise<boolean> } | null) => void; onRetryDraftNavigation?: () => void }) {
+function OrderForm({ initial, startAsDraft = false, customers = [], products = [], parties = [], canAddProduct = false, canManageParties = false, onAddProduct, onCreateParty, onUpdateParty, onCancel, onOpenOrder, onSave, onSaveDraft, onSendToProduction, readOnly: readOnlyProp = false, canEdit = false, onViewImage, onPrint, closeSaveMode = "save", onDirtyChange, registerActions, onRetryDraftNavigation, onDraftCompleted }: { initial?: Order; startAsDraft?: boolean; customers?: Customer[]; products?: Product[]; parties?: Party[]; canAddProduct?: boolean; canManageParties?: boolean; onAddProduct?: () => void; onCreateParty?: (name: string) => Promise<void> | void; onUpdateParty?: (id: string, changes: { name?: string; active?: boolean }) => Promise<void> | void; onCancel?: () => void; onOpenOrder?: (order: Order) => void; onSave: (order: Order) => void | Promise<Order | void>; onSaveDraft?: (order: Order) => void | Promise<Order | void>; onSendToProduction?: (order: Order) => void | Promise<Order | void>; readOnly?: boolean; canEdit?: boolean; onViewImage?: (src: string, title: string) => void; onPrint?: (order: Order) => void; tabId?: string; closeSaveMode?: "draft" | "save"; onDirtyChange?: (dirty: boolean) => void; registerActions?: (actions: { saveForClose: () => Promise<boolean> } | null) => void; onRetryDraftNavigation?: () => void; onDraftCompleted?: () => void }) {
   // A brand-new order starts with no party selected ("اختر طرف"); the user must
   // pick one. Existing/draft orders keep their saved party (via initial).
   const [form, setForm] = useState<Order>(() => initial ?? { ...emptyOrder, id: createId(), source_person: "", delivery_date: "", created_at: new Date().toISOString() });
@@ -4928,30 +4928,8 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     setDraftNotice("");
     try {
       submittedOrderIdsRef.current.add(order.id);
-      const saved = await (onSendToProduction ?? onSave)(order);
-      if (saved && saved.order_number) {
-        setForm((current) => calculate({ ...current, id: saved.id, order_number: saved.order_number, order_status: saved.order_status || "في التشغيل", updated_at: new Date().toISOString() }));
-      }
-      setForm({
-        ...emptyOrder,
-        id: createId(),
-        source_person: form.source_person,
-        order_number: nextCustomerCode(customers, form.source_person || firstActiveParty).replace(/^[^-]+-/, '').replace(/^0+/, '') || String(Date.now()).slice(-6),
-        delivery_date: "",
-        created_at: new Date().toISOString(),
-        operationItems: [{ method: "", logoImage: "", workOrderImage: "" }],
-        items: [],
-        logo_image_url: "",
-        work_order_image_url: "",
-        logoFileName: "",
-        workOrderFileName: "",
-      });
-      setForm((current) => calculate({ ...current, client_code: nextCustomerCode(customers, form.source_person || firstActiveParty) }));
-      baselineRef.current = null;
-      setErrors({});
-      setSaveError("");
-      const img = document.querySelectorAll('.image-clipboard-field .upload-preview, .image-clipboard-field img');
-      img.forEach((el) => el.remove());
+      await (onSendToProduction ?? onSave)(order);
+      resetForNextOrder();
     } catch (error) {
       submittedOrderIdsRef.current.delete(order.id);
       setSaveError(error instanceof Error ? error.message : "تعذر حفظ الأوردر وإرساله للتشغيل. حاول مرة أخرى.");
@@ -4961,10 +4939,37 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     setSaving(false);
   }
 
+  function resetForNextOrder() {
+    const next: Order = {
+      ...emptyOrder, id: createId(), source_person: "", delivery_date: "",
+      created_at: new Date().toISOString(),
+      operationItems: [{ method: "", logoImage: "", workOrderImage: "" }], items: [],
+    };
+    // Mark the fresh form clean immediately, before any queued autosave can run.
+    latestFormRef.current = next;
+    baselineRef.current = JSON.stringify(next);
+    savedFormRef.current = next;
+    onDirtyChangeRef.current?.(false);
+    setForm(next);
+    setErrors({});
+    setSaveError("");
+    setProductSearch("");
+    setCustomerSearch("");
+    setProductDropdownOpen(false);
+    setCustomerDropdownOpen(false);
+    setImageMessages({});
+    setActiveImageField(null);
+    window.scrollTo(0, 0);
+  }
+
   async function saveDraftTemp(): Promise<boolean> {
     if (closeSaveMode === "draft") {
       const ok = await saveExistingDraft();
-      if (ok) setDraftNotice("تم حفظ الأوردر مؤقتًا بنجاح");
+      if (ok) {
+        resetForNextOrder();
+        setDraftNotice("تم حفظ الأوردر مؤقتًا بنجاح");
+        onDraftCompleted?.();
+      }
       return ok;
     }
     if (saving) return false;
@@ -10127,18 +10132,18 @@ function ZunionApp() {
       case "orders":
         return <OrdersPage orders={orders} setOrders={setOrders} session={session} onCustomerClick={(code, name) => setCustomerDrawer({ code, name })} onOrderClick={onOrderNumberClickTracking} />;
       case "new":
-        return <OrderForm customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveNew} onSaveDraft={saveDraftOrder} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
+        return <OrderForm customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveNew} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بنجاح"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
       case "drafts":
         return <DraftsPage orders={orders} onResume={resumeDraft} onDelete={canDeleteOrder(currentRole) ? deleteDraft : undefined} />;
       case "draftEdit": {
         const draft = tab.recordId ? orders.find((item) => item.id === tab.recordId && item.draft) : null;
         if (!draft) return <ErrorPanel message="لم يتم العثور على المسودة المطلوبة" />;
-        return <OrderForm initial={draft} startAsDraft customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={(order) => saveDraftOrder({ ...order, draft: true, workStage: "new", order_status: "جديد" })} onSaveDraft={saveDraftOrder} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
+        return <OrderForm initial={draft} startAsDraft customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={(order) => saveDraftOrder({ ...order, draft: true, workStage: "new", order_status: "جديد" })} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بنجاح"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
       }
       case "editOrder": {
         const order = tab.recordId ? findOrderByKey(tab.recordId) : null;
         if (!order) return <ErrorPanel message="لم يتم العثور على الأوردر المطلوب" />;
-        return <OrderForm initial={order} customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveEdited} onSaveDraft={saveDraftOrder} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} canEdit={canEditOrder(order) && (orderTabEdit[tab.recordId ?? ""] ?? false)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(ord) => printOrderFromForm(ord, orders)} tabId={tab.id} closeSaveMode="save" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} />;
+        return <OrderForm initial={order} customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveEdited} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بنجاح"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} canEdit={canEditOrder(order) && (orderTabEdit[tab.recordId ?? ""] ?? false)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(ord) => printOrderFromForm(ord, orders)} tabId={tab.id} closeSaveMode="save" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} />;
       }
       case "addCustomer":
         return <AddCustomerPage customers={customers} setCustomers={setCustomers} session={session} parties={parties} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} tabId={tab.id} onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} />;

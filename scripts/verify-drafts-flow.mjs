@@ -170,6 +170,7 @@ try {
   })()`);
   check("after send stayed on أوردر جديد", afterSend.heading === "أوردر جديد", afterSend.heading);
   check("successful send leaves the draft route without a missing-draft error", afterSend.hash === "#new" && !afterSend.missingDraft, afterSend);
+  check("send leaves an empty form for the next order", await ev(`document.querySelector('.nf-card-details textarea')?.value === '' && document.querySelectorAll('.operation-card').length === 1 && !document.querySelector('.image-clipboard-field img') && !document.querySelector('.order-form').innerText.includes('${DRAFT_NUM}')`));
   check("success banner shown", afterSend.banner.some((b) => b.includes("تم حفظ الأوردر وإرساله للتشغيل بنجاح")), afterSend.banner);
   await shot(cdp, `${OUT}\\draft-sent.png`);
 

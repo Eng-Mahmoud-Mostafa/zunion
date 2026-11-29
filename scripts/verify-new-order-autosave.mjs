@@ -101,6 +101,35 @@ try {
   await sleep(350);
   check("three operation cards survive refresh", await page(`document.querySelectorAll('.operation-card').length === 3`));
   check("new attachment survives refresh", await page(`document.querySelector('.image-clipboard-field .image-file-meta')?.textContent.includes('new-work.png')`));
+  // Explicit save finishes this order; autosave above must keep the form open.
+  await page(`(() => {
+    const original = window.fetch.bind(window);
+    window.nextWrites = [];
+    window.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      const method = String(init?.method || 'GET').toUpperCase();
+      if (url.includes('/api/orders') && method !== 'GET') {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (window.nextFail) return new Response(JSON.stringify({message:'offline'}), {status:503});
+        const body = JSON.parse(init.body);
+        window.nextWrites.push({method,body});
+        return new Response(JSON.stringify({id:body.id || url.split('/').pop(),order_number:'NEXT-ORDER'}), {status:200,headers:{'Content-Type':'application/json'}});
+      }
+      return original(input,init);
+    };
+    document.querySelector('.nf-btn-draft').click();
+  })()`);
+  await sleep(600);
+  check("manual draft save opens a clean new-order form", await page(`location.hash === '#new' && document.querySelector('.nf-card-details textarea')?.value === '' && document.querySelectorAll('.operation-card').length === 1 && !document.querySelector('.image-clipboard-field img')`));
+  check("finished draft retains its saved images and cards", await page(`JSON.parse(localStorage.getItem('zunion-local-orders-v2')).some(o=>o.id==='autosave-draft' && o.draft && o.operationItems.length===3 && !!o.operationItems[0].workOrderImage)`));
+  await page(`(() => { const e=document.querySelector('.nf-card-details textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'second order'); e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  await page(`document.querySelector('.nf-btn-draft').click()`);
+  await sleep(600);
+  check("next order creates a separate draft and clears the form", await page(`(()=>{const orders=JSON.parse(localStorage.getItem('zunion-local-orders-v2')); return document.querySelector('.nf-card-details textarea')?.value === '' && orders.some(o=>o.id!=='autosave-draft' && o.details==='second order') && orders.some(o=>o.id==='autosave-draft');})()`));
+  await page(`(() => { window.nextFail=true; const e=document.querySelector('.nf-card-details textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'keep failed save'); e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  await page(`document.querySelector('.nf-btn-draft').click()`);
+  await sleep(600);
+  check("failed manual save preserves form and shows error", await page(`document.querySelector('.nf-card-details textarea')?.value==='keep failed save' && !!document.querySelector('.draft-autosave-error')`));
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
