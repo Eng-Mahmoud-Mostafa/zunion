@@ -57,6 +57,8 @@ const SEED = `
       }
       if (url.indexOf("/api/orders") !== -1) {
         if (method === "GET") return json({ message: "offline mock" }, 503);
+        // Real requests yield a browser task; instant mocks hide navigation races.
+        await new Promise(resolve => setTimeout(resolve, 100));
         let body = {};
         try { body = JSON.parse((init && init.body) || "{}"); } catch (e) {}
         const writes = JSON.parse(sessionStorage.getItem("draft-flow-writes") || "[]");
@@ -156,9 +158,10 @@ try {
     const h3 = document.querySelector('.order-form h3');
     const banner = [...document.querySelectorAll('.created-order-panel h2')].map((h) => h.textContent.trim());
     const err = [...document.querySelectorAll('.field-error')].map((e) => e.textContent.trim());
-    return { heading: h3 ? h3.textContent.trim() : null, banner, err };
+    return { heading: h3 ? h3.textContent.trim() : null, banner, err, hash: location.hash, missingDraft: document.body.innerText.includes("لم يتم العثور على المسودة المطلوبة") };
   })()`);
   check("after send stayed on أوردر جديد", afterSend.heading === "أوردر جديد", afterSend.heading);
+  check("successful send leaves the draft route without a missing-draft error", afterSend.hash === "#new" && !afterSend.missingDraft, afterSend);
   check("success banner shown", afterSend.banner.some((b) => b.includes("تم حفظ الأوردر وإرساله للتشغيل بنجاح")), afterSend.banner);
   await shot(cdp, `${OUT}\\draft-sent.png`);
 

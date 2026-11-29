@@ -9878,13 +9878,22 @@ function ZunionApp() {
     return { ...orderWithRefs, id: result.id, order_number: result.order_number || orderWithRefs.order_number };
   }
 
+  // Persistence has already completed. Do not ask the submitted draft to save
+  // again: changing draft=false unmounts that form and unregisters its controller.
+  function navigateAfterOrderSubmission(view: View) {
+    draftNavTargetRef.current = null;
+    setPendingNav(null);
+    setCloseError("");
+    showTab(makeShellTab(view), "push");
+  }
+
   async function saveNew(order: Order): Promise<Order> {
     const saved = await persistOrder(order);
     setOrdersLocal((current) => [saved, ...current.filter((o) => o.id !== saved.id)]);
     addAudit(session, "ORDER_CREATED", "orders", saved.id, undefined, saved);
     setCreatedOrder(saved);
     setSearchGoOrderId(saved.id);
-    openView("search");
+    navigateAfterOrderSubmission("search");
     return saved;
   }
 
@@ -9981,7 +9990,7 @@ function ZunionApp() {
     addAudit(session, "ORDER_SENT_TO_OPERATION", "orders", saved.id, previous, saved);
     setWorkerGoOrderId(saved.id);
     setSentNotice("تم حفظ الأوردر وإرساله للتشغيل بنجاح");
-    openView("new");
+    navigateAfterOrderSubmission("new");
     return saved;
   }
 
