@@ -18,7 +18,7 @@ const SEED = `
 (() => {
   try {
     const now = new Date().toISOString();
-    const op = [{ method: "صدر", logoImage: "https://cdn.example.com/logo.jpg", workOrderImage: "https://cdn.example.com/work.jpg", logoFileName: "logo.jpg", workOrderFileName: "work.jpg", logoImageSource: "url", workOrderImageSource: "url" }];
+    const op = [{ method: "صدر", stitches: 2144, stitchesRead: true, logoImage: "https://cdn.example.com/logo.jpg", workOrderImage: "https://cdn.example.com/work.jpg", logoFileName: "logo.jpg", workOrderFileName: "work.jpg", logoImageSource: "url", workOrderImageSource: "url" }];
     const base = {
       id: "", created_by: "mahmoud", order_number: "", source_person: "أحمد",
       client_name: "", client_code: "", phone: "", delivery_date: "2026-12-31",
@@ -177,6 +177,7 @@ try {
   const submissions = await ev(`JSON.parse(sessionStorage.getItem('draft-flow-writes') || '[]')`);
   const sentIndex = submissions.findIndex(write => write.body.draft === false && write.body.workStage === 'operation');
   check("production send persisted", sentIndex >= 0);
+  check("detected stitch count is retained when sending", sentIndex >= 0 && submissions[sentIndex].body.operation_attachments[0].stitches === 2144);
   check("navigation never converts submitted order back to draft", sentIndex >= 0 && !submissions.slice(sentIndex + 1).some(write => write.body.draft === true));
 
   // Draft removed from drafts page.

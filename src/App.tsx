@@ -1,3 +1,4 @@
+import { StitchCount } from "./components/StitchCount";
 import { buildOrderPrintHtml } from "./lib/orderPrint";
 import { PopupWindowControls } from "./components/PopupWindowControls";
 import { roleLabel } from "../shared/roles";
@@ -130,6 +131,8 @@ type OrderItem = {
 };
 type OperationItem = {
   method: string;
+  stitches?: number;
+  stitchesRead?: boolean;
   logoImage: string;
   logoFileName?: string;
   logoImageSource?: "upload" | "clipboard";
@@ -1182,11 +1185,19 @@ async function printOrderClean(order: Order) {
   popup.document.close();
   const [qr, operationItems] = await Promise.all([
     orderQrPng(order, 320).catch(() => ""),
-    Promise.all((order.operationItems || []).map(async item => ({
-      ...item,
-      workOrderImage: await printableImageSource(item.workOrderImage),
-      logoImage: await printableImageSource(item.logoImage),
-    }))),
+    Promise.all((order.operationItems || []).map(async item => {
+      let stitches = item.stitches;
+      if (item.workOrderImage && stitches === undefined && !item.stitchesRead) {
+        try {
+          const {readStitches} = await import("./lib/stitchOcr");
+          stitches = (await readStitches(item.workOrderImage)) ?? undefined;
+        } catch { /* Leave unreadable rather than printing a guessed count. */ }
+      }
+      return {...item, stitches,
+        workOrderImage: await printableImageSource(item.workOrderImage),
+        logoImage: await printableImageSource(item.logoImage),
+      };
+    })),
   ]);
   if (popup.closed) return;
   popup.document.open();
@@ -1504,13 +1515,15 @@ function orderFromApi(row: Record<string, unknown>): Order {
           return [];
         }
       })();
-      return (attachments as { method?: unknown; workOrder?: unknown; logo?: unknown; workOrderUrl?: unknown; logoUrl?: unknown }[])
+      return (attachments as { method?: unknown; workOrder?: unknown; logo?: unknown; workOrderUrl?: unknown; logoUrl?: unknown; stitches?: unknown; stitchesRead?: unknown }[])
         // Drafts may include deliberately added, still-empty operation cards.
         .filter((item) => item && typeof item === "object")
         .map((item) => ({
           method: String(item.method ?? "").trim(),
           logoImage: String(item.logoUrl ?? ""),
           workOrderImage: String(item.workOrderUrl ?? ""),
+          stitches: typeof item.stitches === "number" && item.stitches > 0 ? item.stitches : undefined,
+          stitchesRead: item.stitchesRead === true,
         } as OperationItem));
     })(),
     creator_name: String(row.creator_name ?? ""),
@@ -1570,6 +1583,8 @@ function orderToApi(order: Order) {
       .filter((item) => calculated.draft || item.method.trim() || item.logoImage || item.workOrderImage)
       .map((item) => ({
         method: item.method.trim(),
+        stitches: item.stitches,
+        stitchesRead: item.stitchesRead,
         workOrder: Boolean(item.workOrderImage),
         logo: Boolean(item.logoImage),
         workOrderUrl: item.workOrderImage && !item.workOrderImage.startsWith("data:") ? item.workOrderImage : "",
@@ -2843,7 +2858,7 @@ function OrderDetailsReadView({ order, canEdit, onEdit, onPrint, onViewImage }: 
 
       <section className="odv-section">
         <h3 className="odv-section-title">طريقة التشغيل</h3>
-        {methods.length ? <ol className="odv-methods">{methods.map((m, i) => <li key={i}>{m}</li>)}</ol> : <p className="muted">—</p>}
+        {methods.length ? <ol className="odv-methods">{items.filter(item => item.method.trim()).map((item, i) => <li key={i}>{item.method}{item.stitches !== undefined && <span className="stitch-count">عدد الغرز (Stitches): {item.stitches.toLocaleString("en-US")}</span>}</li>)}</ol> : <p className="muted">—</p>}
       </section>
 
       <div className="odv-attachments">
@@ -3328,6 +3343,7 @@ function OrderDetailsDrawer({ open, onClose, order, customers, setOrders, sessio
               {operationItems.map((item, i) => (
                 <div key={i} className="od-op-item">
                   <span className="od-op-method">{item.method || `طريقة ${i + 1}`}</span>
+                  {item.stitches !== undefined && <span className="stitch-count">عدد الغرز (Stitches): {item.stitches.toLocaleString("en-US")}</span>}
                 </div>
               ))}
             </div>
@@ -4739,6 +4755,15 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     syncOperationItems(operationItems.map((item, currentIndex) => currentIndex === index ? { ...item, ...patch } : item));
   }
 
+  function recordStitches(src: string, count: number | null) {
+    setForm(current => {
+      const items = current.operationItems || [];
+      if (!items.some(item => item.workOrderImage === src)) return current;
+      return {...current, operationItems: items.map(item => item.workOrderImage === src
+        ? {...item, stitches: count ?? undefined, stitchesRead: true} : item)};
+    });
+  }
+
   function addOperationItem() {
     if (operationItems.length >= 4) return;
     syncOperationItems([...operationItems, { method: "", logoImage: "", workOrderImage: "" }]);
@@ -4787,6 +4812,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
       const dataUrl = await fileToDataUrl(target as File);
       updateOperationItem(index, {
         [key]: dataUrl,
+        ...(key === "workOrderImage" ? {stitches: undefined, stitchesRead: false} : {}),
         [key === "logoImage" ? "logoFileName" : "workOrderFileName"]: file.name,
         [key === "logoImage" ? "logoImageSource" : "workOrderImageSource"]: "clipboard",
         [key === "logoImage" ? "logoImageSize" : "workOrderImageSize"]: file.size,
@@ -4803,7 +4829,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
   function removeOperationAttachment(index: number, key: "logoImage" | "workOrderImage") {
     updateOperationItem(index, key === "logoImage"
       ? { logoImage: "", logoFileName: "", logoImageSource: undefined, logoImageSize: undefined }
-      : { workOrderImage: "", workOrderFileName: "", workOrderImageSource: undefined, workOrderImageSize: undefined });
+      : { workOrderImage: "", workOrderFileName: "", workOrderImageSource: undefined, workOrderImageSize: undefined, stitches: undefined, stitchesRead: false });
     setImageMessage(index, key, "");
   }
 
@@ -5188,6 +5214,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
           {!readOnly && operationItems.length < 4 && <button type="button" className="primary-btn compact operation-add-btn" title="إضافة طريقة تشغيل" onClick={addOperationItem}><Plus size={16} /></button>}
           {!readOnly && operationItems.length > 1 && <button type="button" className="ghost-btn compact operation-delete-btn" onClick={() => removeOperationItem(index)}>حذف</button>}
         </div>
+        <StitchCount src={item.workOrderImage} count={item.stitches} attempted={item.stitchesRead} onDetected={recordStitches} />
         <div className="operation-card-images">
           <ImageInputWithClipboard
             large
@@ -9768,8 +9795,15 @@ function ZunionApp() {
     const items = order.operationItems || [];
     if (!items.length) return order;
     const nextItems = await Promise.all(items.map(async (item) => {
-      if (!item.logoImage.startsWith("data:") && !item.workOrderImage.startsWith("data:")) return item;
       const uploaded = { ...item };
+      if (!order.draft && item.workOrderImage && item.stitches === undefined && !item.stitchesRead) {
+        try {
+          const {readStitches} = await import("./lib/stitchOcr");
+          uploaded.stitches = (await readStitches(item.workOrderImage)) ?? undefined;
+          uploaded.stitchesRead = true;
+        } catch { /* Saving the order remains possible when OCR is unavailable. */ }
+      }
+      if (!item.logoImage.startsWith("data:") && !item.workOrderImage.startsWith("data:")) return uploaded;
       if (uploaded.logoImage.startsWith("data:")) {
         const result = await backendJson<{ url: string }>("/api/uploads", {
           method: "POST",

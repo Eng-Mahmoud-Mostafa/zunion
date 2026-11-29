@@ -14,3 +14,6 @@ dist/
 # Local browser review outputs
 .playwright-cli/
 output/playwright/
+
+# Generated from installed OCR packages before build/dev
+public/ocr-v1/

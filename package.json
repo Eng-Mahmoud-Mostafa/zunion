@@ -18,14 +18,18 @@
     "check:workflow-ui": "node scripts/verify-workflow-controls.mjs",
     "check:machine-distribution": "node scripts/check-machine-distribution.mjs",
     "check:machine-distribution-ui": "node scripts/verify-machine-distribution.mjs",
-    "check:finance-security": "node scripts/check-finance-security.mjs && node scripts/check-finance-client.mjs"
+    "check:finance-security": "node scripts/check-finance-security.mjs && node scripts/check-finance-client.mjs",
+    "prebuild": "node scripts/prepare-ocr.mjs",
+    "predev": "node scripts/prepare-ocr.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.88.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "lucide-react": "0.561.0",
     "qrcode": "^1.5.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
+    "tesseract.js": "^7.0.0",
     "xlsx": "0.18.5"
   },
   "devDependencies": {

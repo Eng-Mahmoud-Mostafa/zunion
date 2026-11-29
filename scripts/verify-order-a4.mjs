@@ -16,7 +16,7 @@ const picture='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w
 const logo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="#eee"/><text x="300" y="160" font-size="60" text-anchor="middle">LOGO</text></svg>').toString('base64');
 const base={order_number:'00057',created_at:'2026-11-29',delivery_date:'2026-12-04',client_name:'عميل الاختبار',client_code:'C-0001',source_person:'المصنع',order_type:'تطريز',color:'كحلي',quantity:250,details:'تفاصيل الأوردر والتشغيل، مع الحفاظ على وضوح الصور والنص.'};
 const qr=await QRCode.toDataURL('https://zunion.vercel.app/api/orders/test/qr',{width:320});
-const server=createServer((req,res)=>{const count=Number(req.url.slice(1))||1;const order={...base,details:count===9?'تفاصيل طويلة لا يجب إخفاؤها. '.repeat(900)+' END-OF-DETAILS':base.details,operationItems:Array.from({length:count===9?4:count},(_,i)=>({method:['صدر','ظهر','كم يمين','كم شمال'][i],workOrderImage:picture,logoImage:logo}))};res.setHeader('Content-Type','text/html; charset=utf-8');res.end(buildOrderPrintHtml(order,qr));});
+const server=createServer((req,res)=>{const count=Number(req.url.slice(1))||1;const order={...base,details:count===9?'تفاصيل طويلة لا يجب إخفاؤها. '.repeat(900)+' END-OF-DETAILS':base.details,operationItems:Array.from({length:count===9?4:count},(_,i)=>({method:['صدر','ظهر','كم يمين','كم شمال'][i],workOrderImage:picture,logoImage:logo,stitches:2144+i}))};res.setHeader('Content-Type','text/html; charset=utf-8');res.end(buildOrderPrintHtml(order,qr));});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let child,cdp;
 try{
@@ -35,6 +35,7 @@ try{
   assert.equal(await evaluate(cdp,'document.querySelectorAll(".continuation").length === document.querySelectorAll(".sheet").length-1 && Array.from(document.querySelectorAll("header h1")).every(e=>e.textContent.includes("اوردر رقم") && e.textContent.includes("00057"))'),true,'Continuation pages identify the order');
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll("figcaption")).filter(e=>e.textContent === "شكل توضيحي").length'),count===9?4:count,'Illustration captions use the new name');
   assert.equal(await evaluate(cdp,'document.body.textContent.includes("أمر اللوجو")'),false);
+  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".print-stitches")).every((e,i)=>e.textContent.includes((2144+Math.floor(i/2)).toLocaleString("en-US")))'),true,'Each page prints the correct per-method stitch count');
   const pdf=await cdp.send('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false});
   const path=join(out,`order-${count}.pdf`);writeFileSync(path,Buffer.from(pdf.data,'base64'));
   const info=spawnSync('pdfinfo',[path],{encoding:'utf8'});assert.equal(info.status,0,info.stderr);

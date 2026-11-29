@@ -80,6 +80,8 @@ export const orderSchema = z.object({
   draft: z.boolean().optional().default(false),
   operation_attachments: z.array(z.object({
     method: z.string().default(""),
+    stitches: z.number().int().positive().max(10000000).optional(),
+    stitchesRead: z.boolean().optional(),
     workOrder: z.boolean().optional().default(false),
     logo: z.boolean().optional().default(false),
     workOrderUrl: z.string().optional().default(""),

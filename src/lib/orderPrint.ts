@@ -1,4 +1,4 @@
-export type OrderPrintItem = { method: string; workOrderImage?: string; logoImage?: string };
+export type OrderPrintItem = { method: string; workOrderImage?: string; logoImage?: string; stitches?: number; stitchesRead?: boolean };
 export type OrderPrintData = {
   order_number: string; client_name: string; client_code: string; source_person: string;
   created_at: string; delivery_date: string; order_type: string; color?: string;
@@ -18,8 +18,8 @@ export function buildOrderPrintHtml(order: OrderPrintData, qr: string): string {
   // A separate sheet per attachment gives wide screenshots the full A4 width.
   const pages = operations.flatMap((item, methodIndex) => {
     const photos: OrderPrintItem[] = [];
-    if (item.workOrderImage) photos.push({method: item.method, workOrderImage: item.workOrderImage});
-    if (item.logoImage) photos.push({method: item.method, logoImage: item.logoImage});
+    if (item.workOrderImage) photos.push({method: item.method, stitches: item.stitches, stitchesRead: item.stitchesRead, workOrderImage: item.workOrderImage});
+    if (item.logoImage) photos.push({method: item.method, stitches: item.stitches, stitchesRead: item.stitchesRead, logoImage: item.logoImage});
     return (photos.length ? photos : [item]).map(operation => ({operation, methodIndex}));
   });
   const field = (label: string, value: unknown) => `<div class="field"><b>${escape(label)}</b><span>${escape(value || "—")}</span></div>`;
@@ -56,9 +56,9 @@ export function buildOrderPrintHtml(order: OrderPrintData, qr: string): string {
     .pictures { display: grid; grid-template-columns: minmax(0,1fr); gap: 3mm; }
     figure { flex: 1; min-width: 0; margin: 0; text-align: center; }
     figcaption { font-size: 9pt; margin: 0 0 2mm; font-weight: bold; }
-    figure img { display: block; width: 100%; height: auto; max-height: 195mm; object-fit: contain; }
-    .pictures:has(figure:only-child) img { max-height: 195mm; }
-    .operation p { font-size: 10pt; margin: 0; }
+    figure img { display: block; width: 100%; height: auto; max-height: 188mm; object-fit: contain; }
+    .pictures:has(figure:only-child) img { max-height: 188mm; }
+    .operation p { font-size: 10pt; margin: 0 0 2mm; }
     @media screen { body { background: #e5e7eb; } .sheet { background: white; padding: 10mm; width: 210mm; min-height: 297mm; box-shadow: 0 2px 12px #0002; } }
     @media print { .toolbar, .screen-page-number { display: none; } .sheet { width: auto; margin: 0; } header, .field { break-inside: avoid; } .sheet + .sheet { break-before: page; page-break-before: always; } }
   </style></head><body><div class="toolbar"><button id="print-button" disabled onclick="window.print()">طباعة A4</button><span id="print-status">جارٍ تجهيز الصور…</span></div>
@@ -68,7 +68,7 @@ export function buildOrderPrintHtml(order: OrderPrintData, qr: string): string {
     return `<main class="sheet${pageIndex > 0 ? " continued" : ""}"><header><div class="header-main"><h1>اوردر رقم <span class="order-number">${escape(order.order_number || "—")}</span></h1>
     ${pageIndex > 0 ? `<div class="continuation">استكمال</div>` : `<section class="fields">${field("تاريخ عمل الأوردر",date(order.created_at))}${field("تاريخ التسليم",date(order.delivery_date))}${field("نوع الأوردر",order.order_type)}${field("طرف",order.source_person)}${field("اسم العميل",order.client_name)}${field("كود العميل",order.client_code)}${field("اللون",order.color)}${field("العدد",order.quantity)}</section>`}</div>${qr ? `<img class="qr" src="${escape(qr)}" alt="QR">` : ""}</header>
   ${pageIndex === 0 ? `<section class="details"><h2>التفاصيل</h2><p>${escape(order.details || "—")}</p></section>` : ""}
-  ${pageOperations.length ? `<section class="operations">${pageOperations.map((item,index) => `<article class="operation"><h2>طريقة التشغيل ${(page?.methodIndex ?? index) + 1}: ${escape(item.method || "—")}</h2><div class="pictures">${picture(item.workOrderImage,"أمر الشغل")}${picture(item.logoImage,"شكل توضيحي")}</div></article>`).join("")}</section>` : ""}<footer class="screen-page-number">صفحة ${pageIndex + 1} من ${Math.max(1, pages.length)}</footer></main>`;
+  ${pageOperations.length ? `<section class="operations">${pageOperations.map((item,index) => `<article class="operation"><h2>طريقة التشغيل ${(page?.methodIndex ?? index) + 1}: ${escape(item.method || "—")}</h2><p class="print-stitches"><b>عدد الغرز (Stitches):</b> <span dir="ltr">${item.stitches !== undefined ? escape(item.stitches.toLocaleString("en-US")) : "غير مقروء"}</span></p><div class="pictures">${picture(item.workOrderImage,"أمر الشغل")}${picture(item.logoImage,"شكل توضيحي")}</div></article>`).join("")}</section>` : ""}<footer class="screen-page-number">صفحة ${pageIndex + 1} من ${Math.max(1, pages.length)}</footer></main>`;
   }).join("")}
   <script>window.printReady=Promise.all([document.fonts.ready,...Array.from(document.images).map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});setTimeout(resolve,15000)}))]).then(()=>{document.getElementById('print-button').disabled=false;document.getElementById('print-status').textContent='A4 · 210 × 297 مم';});</script></body></html>`;
 }

@@ -1,0 +1,10 @@
+import {mkdirSync,copyFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {dirname,join} from 'node:path';
+const require=createRequire(import.meta.url);
+const target='public/ocr-v1';mkdirSync(target,{recursive:true});
+copyFileSync(require.resolve('tesseract.js/dist/worker.min.js'),join(target,'worker.min.js'));
+const core=dirname(require.resolve('tesseract.js-core/package.json'));
+for(const name of ['tesseract-core-lstm.wasm.js','tesseract-core-simd-lstm.wasm.js','tesseract-core-relaxedsimd-lstm.wasm.js'])copyFileSync(join(core,name),join(target,name));
+copyFileSync(join(require('@tesseract.js-data/eng').langPath,'eng.traineddata.gz'),join(target,'eng.traineddata.gz'));
+console.log('Prepared local OCR worker, engines and English recognition data');
