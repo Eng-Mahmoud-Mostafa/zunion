@@ -97,6 +97,9 @@ export const orderSchema = z.object({
   if (!order.source_party.trim()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["source_party"], message: "الطرف مطلوب" });
   }
+  if (!order.type.trim()) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["type"], message: "نوع الأوردر مطلوب" });
+  }
   if (!order.customer_name_snapshot.trim()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["customer_name_snapshot"], message: "اسم العميل مطلوب" });
   }

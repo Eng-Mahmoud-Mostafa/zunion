@@ -151,6 +151,14 @@ try {
   check("resume form shows حفظ مؤقت + اذهب للتشغيل", resumeInfo.actionBtns.includes("حفظ مؤقت") && resumeInfo.actionBtns.includes("اذهب للتشغيل"), resumeInfo.actionBtns);
   await shot(cdp, `${OUT}\\draft-resume.png`);
 
+  // Order type is required for submission, while incomplete drafts remain valid.
+  await ev(`(() => { const select = document.querySelector('select[aria-required="true"]'); select.value = ''; select.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+  await ev(`(() => { const b = [...document.querySelectorAll('.nf-actionbar button')].find(x => x.textContent.trim() === 'اذهب للتشغيل'); b.click(); })()`);
+  await sleep(150);
+  check("missing order type blocks sending with field error", await ev(`document.body.innerText.includes('نوع الأوردر مطلوب') && location.hash.includes('draftEdit') && !document.querySelector('.created-order-panel')`));
+  await ev(`(() => { const select = document.querySelector('select[aria-required="true"]'); select.value = 'تطريز'; select.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+  await sleep(900);
+
   // Send to production.
   await ev(`(() => { const b = [...document.querySelectorAll('.nf-actionbar button')].find((x) => x.textContent.trim() === 'اذهب للتشغيل'); if (b) b.click(); return !!b; })()`);
   await sleep(1200);

@@ -4920,6 +4920,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     const methods = normalizedOperationItems.map((item) => item.method).filter(Boolean);
     if (!form.source_person.trim()) nextErrors.source_person = "يجب اختيار الطرف";
     if (!form.client_name.trim()) nextErrors.client_name = "اسم العميل مطلوب";
+    if (!form.order_type.trim()) nextErrors.order_type = "نوع الأوردر مطلوب";
     if (Number(form.quantity || 0) < 1) nextErrors.quantity = "العدد يجب أن يكون 1 على الأقل";
     if (Number(form.price || 0) < 0) nextErrors.price = "السعر لا يمكن أن يكون بالسالب";
     if (!normalizeMaterialsStatus(form.materialsStatus)) nextErrors.materialsStatus = "يجب تحديد حالة الخامات";
@@ -5406,14 +5407,15 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
             </div>
 
             <div className="nf-row nf-row-products">
-              <label className="nf-field">
-                <span>نوع الاوردر</span>
-                <select value={form.order_type} onChange={(event) => set("order_type", event.target.value)} disabled={readOnly}>
+              <label className={`nf-field${errors.order_type ? " nf-field-invalid" : ""}`}>
+                <span>نوع الاوردر <em className="nf-required">*</em></span>
+                <select aria-required="true" aria-invalid={Boolean(errors.order_type)} value={form.order_type} onChange={(event) => set("order_type", event.target.value)} disabled={readOnly}>
                   <option value="">اختر نوع الأوردر</option>
                   <option value="تطريز">تطريز</option>
                   <option value="خياطه">خياطه</option>
                   <option value="طباعه">طباعه</option>
                 </select>
+                <ErrorText message={errors.order_type} />
               </label>
               <label className={`nf-field${errors.productId ? " nf-field-invalid" : ""}`}>
                 <span>نوع المنتج</span>
