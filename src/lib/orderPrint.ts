@@ -68,3 +68,30 @@ export function buildOrderPrintHtml(order: OrderPrintData, qr: string): string {
   }).join("")}
   <script>window.printReady=Promise.all([document.fonts.ready,...Array.from(document.images).map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});setTimeout(resolve,15000)}))]).then(()=>{document.getElementById('print-button').disabled=false;document.getElementById('print-status').textContent='A4 أفقي · 297 × 210 مم';});</script></body></html>`;
 }
+
+/** Compact finishing label. A4 production printing remains a separate format. */
+export function buildFinishingLabelHtml(order: OrderPrintData, qr: string): string {
+  const field = (label: string, value: unknown, isDate = false) => `<div class="field${isDate ? " field-date" : ""}"><b>${escape(label)}</b><span${isDate ? ' dir="ltr"' : ""}>${escape(value ?? "—") || "—"}</span></div>`;
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ليبل التشطيب ${escape(order.order_number)}</title><style>
+    @page { size: 100mm 100mm; margin: 3mm; }
+    * { box-sizing: border-box; }
+    html,body { margin: 0; padding: 0; color: black; background: white; font-family: Tahoma,Arial,sans-serif; }
+    .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px; background: #eee; font-size: 12px; }
+    button { background: #ed1525; border: 0; border-radius: 6px; padding: 8px 12px; color: white; cursor: pointer; }
+    button:disabled { opacity: .5; }
+    .label { width: 94mm; min-height: 94mm; background: white; }
+    h1 { font-size: 14pt; margin: 0 0 2mm; text-align: right; line-height: 1.25; overflow-wrap: anywhere; }
+    .number { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+    .label-header { display: grid; grid-template-columns: minmax(0,1fr) 26mm; gap: 2mm; align-items: center; }
+    .qr { width: 26mm; height: 26mm; object-fit: contain; }
+    .fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 1mm; }
+    .field { border: .2mm solid #555; border-radius: .5mm; padding: 1mm; min-width: 0; text-align: center; }
+    .field b { display: block; font-size: 6pt; line-height: 1.3; margin-bottom: 1mm; }
+    .field span { display: block; font-size: 8pt; line-height: 1.4; overflow-wrap: anywhere; }
+    .field-date span { font-size: 6.5pt; white-space: nowrap; }
+    @media screen { body { background: #e5e7eb; } .label { margin: 12px auto; box-shadow: 0 2px 10px #0002; } }
+    @media print { .toolbar { display: none; } .label { margin: 0; } }
+  </style></head><body><div class="toolbar"><button id="print-button" disabled onclick="window.print()">طباعة 10×10 سم</button><span id="print-status">جارٍ تجهيز الليبل…</span></div>
+  <main class="label"><h1>اوردر رقم <span class="number">${escape(order.order_number || "—")}</span></h1><div class="label-header"><section class="fields">${field("تاريخ عمل الأوردر",date(order.created_at),true)}${field("تاريخ التسليم",date(order.delivery_date),true)}${field("نوع الأوردر",order.order_type)}${field("طرف",order.source_person)}${field("اسم العميل",order.client_name)}${field("كود العميل",order.client_code)}${field("اللون",order.color)}${field("العدد",order.quantity)}</section>${qr ? `<img class="qr" src="${escape(qr)}" alt="QR">` : ""}</div></main>
+  <script>window.printReady=Promise.all([document.fonts.ready,...Array.from(document.images).map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.onload=resolve;img.onerror=resolve}))]).then(()=>{document.getElementById('print-button').disabled=false;document.getElementById('print-status').textContent='10 × 10 سم';});</script></body></html>`;
+}

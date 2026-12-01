@@ -1,5 +1,5 @@
 import { StitchCount } from "./components/StitchCount";
-import { buildOrderPrintHtml } from "./lib/orderPrint";
+import { buildOrderPrintHtml, buildFinishingLabelHtml } from "./lib/orderPrint";
 import { PopupWindowControls } from "./components/PopupWindowControls";
 import { roleLabel } from "../shared/roles";
 import FinanceReferenceDashboard from "./components/FinanceReferenceDashboard";
@@ -1204,6 +1204,29 @@ async function printOrderClean(order: Order) {
   popup.document.write(buildOrderPrintHtml({ ...order, operationItems }, qr));
   popup.document.close();
   popup.focus();
+}
+
+async function printFinishingLabel(id: string) {
+  const popup = window.open("", "_blank", "width=540,height=600");
+  if (!popup) return;
+  popup.document.write('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>ليبل التشطيب</title><body>جارٍ تجهيز ليبل التشطيب…</body></html>');
+  popup.document.close();
+  try {
+    // Fetch the full saved record: the finishing queue has only summary columns.
+    const payload = await backendJson<{order: Record<string, unknown>}>(`/api/orders/${encodeURIComponent(id)}`);
+    const order = orderFromApi(payload.order);
+    const qr = await orderQrPng(order, 320);
+    if (popup.closed) return;
+    popup.document.open();
+    popup.document.write(buildFinishingLabelHtml(order, qr));
+    popup.document.close();
+    popup.focus();
+  } catch (error) {
+    if (popup.closed) return;
+    popup.document.open();
+    popup.document.write(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>تعذر طباعة الليبل</title><body><p role="alert">${escapeHtml(error instanceof Error ? error.message : "تعذر تحميل بيانات الأوردر للطباعة")}</p></body></html>`);
+    popup.document.close();
+  }
 }
 
 function orderPrintDate(order: Order) {
@@ -7437,6 +7460,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       { key: "worker", label: "اسم العامل", cls: "ws-hd" },
       { key: "problem", label: "مشكله", cls: "ws-hd" },
       { key: "done", label: "انتهى", cls: "ws-hd ws-hd-end" },
+      ...(hasPermission(session, "finishing.print") ? [{ key: "printLabel", label: "طباعة 10×10", cls: "ws-hd" }] : []),
     ];
 
     return (
@@ -7452,7 +7476,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && <EmptyRow colSpan={13} />}
+              {rows.length === 0 && <EmptyRow colSpan={finishingHeaders.length} />}
               {rows.map((row) => (
                 <tr key={row.id} className={highlightOrderId === row.id ? "ws-row-highlight" : undefined} data-order-row-id={row.id}>
                   <td className="ws-user" title={row.addedBy}>{row.addedBy}</td>
@@ -7506,6 +7530,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
                     )}
                     {finishingCellFeedback(row.id)}
                   </td>
+                  {hasPermission(session, "finishing.print") && <td className="ws-cell-action"><button type="button" className="ghost-btn compact finishing-label-print" aria-label={`طباعة ليبل 10×10 للأوردر ${row.orderNumber}`} onClick={() => void printFinishingLabel(row.id)}><Printer size={14} /> طباعة 10×10</button></td>}
                 </tr>
               ))}
             </tbody>
