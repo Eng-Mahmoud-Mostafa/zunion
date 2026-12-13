@@ -29,11 +29,10 @@ try{
   await cdp.send('Emulation.setEmulatedMedia',{media:'print'});
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".operation")).every(e=>e.scrollWidth<=e.clientWidth+1)'),true);
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".sheet")).every(e=>e.querySelectorAll(".operation").length<=1 && e.querySelectorAll("figure img").length<=2)'),true);
-  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".operation")).every(e=>e.getBoundingClientRect().width>650)'),true,'Methods use full page width');
-  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll("figure img")).every(e=>e.getBoundingClientRect().width>480)'),true,'Photos use half of the landscape page or more');
-  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".pictures")).every(e=>{const f=Array.from(e.children);return f.length<2||Math.abs(f[1].getBoundingClientRect().top-f[0].getBoundingClientRect().top)<1 && f[0].getBoundingClientRect().left>f[1].getBoundingClientRect().right;})'),true,'Work order is on the right with illustration beside it');
+  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".work-order")).every(e=>{const i=e.closest(".layout").querySelector(".info").getBoundingClientRect(),w=e.getBoundingClientRect();return w.right<=i.left && Math.abs(w.width-i.width)<8 && e.querySelector("img").getBoundingClientRect().height>700;})'),true,'Work order fills the left half, order data the right half');
+  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".illustration")).every(e=>{const r=e.getBoundingClientRect();return r.width>450 && r.height>270 && !!e.closest(".info");})'),true,'Illustration sits under the order data');
   assert.equal(await evaluate(cdp,'document.querySelectorAll(".continuation").length === document.querySelectorAll(".sheet").length-1 && Array.from(document.querySelectorAll("header h1")).every(e=>e.textContent.includes("اوردر رقم") && e.textContent.includes("00057"))'),true,'Continuation pages identify the order');
-  assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll("figcaption")).filter(e=>e.textContent === "شكل توضيحي").length'),count===5?0:count===6?1:count===9?4:count,'Illustration captions use the new name');
+  assert.equal(await evaluate(cdp,'document.querySelectorAll(".illustration img").length'),count===5?0:count===6?1:count===9?4:count,'Every method with a photo shows it');
   assert.equal(await evaluate(cdp,'document.body.textContent.includes("أمر اللوجو")'),false);
   assert.equal(await evaluate(cdp,'Array.from(document.querySelectorAll(".print-stitches")).every((e,i)=>e.textContent.includes((2144+i).toLocaleString("en-US")))'),true,'Each page prints the correct per-method stitch count');
   const pdf=await cdp.send('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false});
