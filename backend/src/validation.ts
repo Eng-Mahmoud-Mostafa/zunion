@@ -58,6 +58,8 @@ export const orderSchema = z.object({
   productId: z.string().uuid().optional(),
   productName: z.string().optional().default(""),
   color: z.string().optional().default(""),
+  // No default: a page loaded before this field existed must not erase a saved name.
+  logoName: z.string().trim().max(200).optional(),
   paymentMethod: z.enum(paymentMethods).default("cash"),
   customPaymentMethod: z.string().optional().default(""),
   materialsStatus: z.preprocess(normalizeMaterialsStatus, z.enum(materialsStatuses).default("available").optional()),

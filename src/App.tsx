@@ -245,6 +245,7 @@ type Order = {
   workOrderFileName?: string;
   details: string;
   logo_place: string;
+  logoName?: string;
   items: OrderItem[];
   logo_status: string;
   logo_image_url: string;
@@ -1299,6 +1300,7 @@ const emptyOrder: Order = {
   productId: "",
   productName: "",
   color: "",
+  logoName: "",
   paymentMethod: "cash",
   customPaymentMethod: "",
   customParty: "",
@@ -1476,6 +1478,7 @@ function orderFromApi(row: Record<string, unknown>): Order {
     productId: String(row.product_id ?? ""),
     productName: String(row.product_name_snapshot ?? row.type ?? row.service_type ?? ""),
     color: String(row.color ?? ""),
+    logoName: String(row.logo_name ?? ""),
     paymentMethod: String(row.payment_method ?? "cash"),
     customPaymentMethod: String(row.custom_payment_method ?? ""),
     materialsStatus: normalizeMaterialsStatus(row.materials_status),
@@ -1578,6 +1581,7 @@ function orderToApi(order: Order) {
     productId: calculated.productId || undefined,
     productName: calculated.productName || "",
     color: calculated.color || "",
+    logoName: calculated.logoName || "",
     paymentMethod: calculated.paymentMethod || "cash",
     customPaymentMethod: calculated.customPaymentMethod || "",
     materialsStatus: normalizeMaterialsStatus(calculated.materialsStatus) || "available",
@@ -2815,7 +2819,7 @@ function OrderDetailsReadView({ order, canEdit, onEdit, onPrint, onViewImage }: 
   const productRow: Array<[string, string]> = [
     ["نوع المنتج", valueText(order.productName || order.order_type)],
     ["اللون", valueText(order.color)],
-    ["اللوجو", valueText(order.logo_place || order.logo_status)],
+    ["اللوجو", valueText(order.logoName || order.logo_place || order.logo_status)],
     ["العدد", order.quantity ? formatNumber(order.quantity) : "—"],
   ];
   const datesRow: Array<[string, string]> = [
@@ -2958,7 +2962,7 @@ function orderDisplayType(order: OrdersListRecord) {
 }
 
 function orderDisplayLogo(order: OrdersListRecord) {
-  return valueText(order.logo_place || order.logo_status);
+  return valueText(order.logoName || order.logo_place || order.logo_status);
 }
 
 function orderDisplayParty(order: OrdersListRecord) {
@@ -3556,6 +3560,7 @@ function orderSearchFields(order: Order, customer?: Customer): string[] {
     order.workStage, order.workflow_stage, order.notes, order.internal_notes,
     order.production_notes, order.finishing_notes, order.quality_notes, order.client_message, order.details,
     order.logo_place,
+    order.logoName,
     customer?.email, customer?.address,
     ...(order.items || []).map((item) => [item.product_name, item.details, item.quality, item.logo_place]).flat(),
   );
@@ -5443,6 +5448,10 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
                 <span>اللون</span>
                 <input value={form.color ?? ""} onChange={(event) => set("color", event.target.value)} placeholder="اختياري" disabled={readOnly} />
               </label>
+              <label className="nf-field">
+                <span>اسم اللوجو</span>
+                <input value={form.logoName ?? ""} maxLength={200} onChange={(event) => set("logoName", event.target.value)} placeholder="اختياري" disabled={readOnly} />
+              </label>
               <label className={`nf-field${errors.quantity ? " nf-field-invalid" : ""}`}>
                 <span>العدد<em className="nf-required">*</em></span>
                 <input type="number" min={1} value={form.quantity || ""} onChange={(event) => set("quantity", Number(event.target.value))} disabled={readOnly} />
@@ -5997,7 +6006,7 @@ function workerRowFromDb(row: DbOrder, machine = ""): WorkerSpreadRow {
     party: orderParty(row) === "-" ? "" : orderParty(row),
     type: String(row.product_name_snapshot ?? row.order_type ?? row.service_type ?? ""),
     color: String((row as Record<string, unknown>).color ?? ""),
-    logo: String(row.logo_place ?? row.logo_status ?? ""),
+    logo: String(row.logo_name || (row.logo_place ?? row.logo_status ?? "")),
     quantity: Number(orderPieces(row) || 0),
     machine: machine || String(row.machine_name ?? ""),
     worker: String(row.worker_name ?? ""),
@@ -6017,7 +6026,7 @@ function workerRowFromOrder(order: Order): WorkerSpreadRow {
     party: order.source_person || "",
     type: order.order_type || order.productName || "",
     color: order.color || "",
-    logo: order.logo_place || order.logo_status || "",
+    logo: order.logoName || order.logo_place || order.logo_status || "",
     quantity: Number(order.quantity || 0),
     machine: order.machineName ?? "",
     worker: order.worker_name || "",
@@ -6053,7 +6062,7 @@ function sewingRowFromRaw(row: Record<string, unknown>): SewingRow {
     party: String(row.source_party ?? row.party ?? row.source_person ?? ""),
     type: String(row.type ?? row.product_name_snapshot ?? ""),
     color: String(row.color ?? ""),
-    logo: String(row.logo_place ?? row.logo_status ?? ""),
+    logo: String(row.logo_name || (row.logo_place ?? row.logo_status ?? "")),
     quantity: Number(row.quantity ?? row.pieces_count ?? 0),
     sewingWorker: String(row.sewing_worker ?? ""),
     problem: valueText(row.production_notes ?? row.quality_notes, ""),
@@ -6071,7 +6080,7 @@ function sewingRowFromOrder(order: Order): SewingRow {
     party: order.source_person || "",
     type: order.order_type || order.productName || "",
     color: order.color || "",
-    logo: order.logo_place || order.logo_status || "",
+    logo: order.logoName || order.logo_place || order.logo_status || "",
     quantity: Number(order.quantity || 0),
     sewingWorker: order.sewing_worker || "",
     problem: order.production_notes || order.notes || "",
@@ -6105,7 +6114,7 @@ function printingRowFromRaw(row: Record<string, unknown>): PrintingRow {
     party: String(row.source_party ?? row.party ?? row.source_person ?? ""),
     type: String(row.type ?? row.product_name_snapshot ?? ""),
     color: String(row.color ?? ""),
-    logo: String(row.logo_place ?? row.logo_status ?? ""),
+    logo: String(row.logo_name || (row.logo_place ?? row.logo_status ?? "")),
     quantity: Number(row.quantity ?? row.pieces_count ?? 0),
     printingWorker: String(row.printing_worker ?? ""),
     problem: valueText(row.production_notes ?? row.quality_notes, ""),
@@ -6123,7 +6132,7 @@ function printingRowFromOrder(order: Order): PrintingRow {
     party: order.source_person || "",
     type: order.order_type || order.productName || "",
     color: order.color || "",
-    logo: order.logo_place || order.logo_status || "",
+    logo: order.logoName || order.logo_place || order.logo_status || "",
     quantity: Number(order.quantity || 0),
     printingWorker: order.printing_worker || "",
     problem: order.production_notes || order.notes || "",
@@ -6160,7 +6169,7 @@ function finishingRowFromRaw(row: Record<string, unknown>): FinishingRow {
     party: String(row.source_party ?? row.party ?? row.source_person ?? ""),
     type: String(row.type ?? row.product_name_snapshot ?? ""),
     color: String(row.color ?? ""),
-    logo: String(row.logo_place ?? row.logo_status ?? ""),
+    logo: String(row.logo_name || (row.logo_place ?? row.logo_status ?? "")),
     quantity: Number(row.quantity ?? row.pieces_count ?? 0),
     finishingWorker: String(row.finishing_worker ?? ""),
     problem: valueText(row.finishing_notes ?? row.production_notes ?? row.quality_notes, ""),

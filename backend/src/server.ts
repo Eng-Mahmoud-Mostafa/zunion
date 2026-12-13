@@ -1588,8 +1588,8 @@ app.post("/api/orders", requireAuth, requireRole("Master", "Helper", "Operator",
               id, order_number, customer_id, source_party, source_party_id, customer_name_snapshot, customer_code_snapshot, phone_snapshot,
               delivery_date, type, product_id, product_name_snapshot, payment_method, custom_payment_method, materials_status, machine_name, worker_name, operation_methods, operation_attachments,
               quantity, price, paid, old_account, status, work_stage, notes, message_text, quality_notes,
-              damaged_pieces, production_notes, finishing_notes, details, draft, created_by, updated_by, color
-            ) values (coalesce($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36) on conflict (id) do nothing returning id`,
+              damaged_pieces, production_notes, finishing_notes, details, draft, created_by, updated_by, color, logo_name
+            ) values (coalesce($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37) on conflict (id) do nothing returning id`,
             [
               clientId, number, customerId, order.source_party, orderPartyId || null, order.customer_name_snapshot, order.customer_code_snapshot,
               order.phone_snapshot, order.delivery_date || null, order.type, order.productId ?? null, order.productName || order.type,
@@ -1598,7 +1598,7 @@ app.post("/api/orders", requireAuth, requireRole("Master", "Helper", "Operator",
               JSON.stringify(order.operation_attachments ?? []),
               order.quantity, order.price, order.paid,
               order.old_account, order.status ?? "NEW", order.workStage ?? "new", order.notes, order.message_text, order.quality_notes, order.damaged_pieces,
-              order.production_notes, order.finishing_notes, order.details, order.draft === true, req.user!.id, req.user!.id, order.color ?? null,
+              order.production_notes, order.finishing_notes, order.details, order.draft === true, req.user!.id, req.user!.id, order.color ?? null, order.logoName ?? null,
             ],
           );
           if (result.rows[0]) return { id: result.rows[0].id, created: true, order_number: number };
@@ -1698,6 +1698,7 @@ app.put("/api/orders/:id", requireAuth, requireRole("Master", "Helper", "Operato
     type: order.type,
     product_name_snapshot: order.productName || order.type,
     color: order.color ?? "",
+    logo_name: order.logoName ?? oldOrder.logo_name ?? "",
     payment_method: order.paymentMethod,
     custom_payment_method: order.customPaymentMethod || null,
     materials_status: order.materialsStatus ?? oldOrder.materials_status ?? "",
@@ -1747,9 +1748,9 @@ app.put("/api/orders/:id", requireAuth, requireRole("Master", "Helper", "Operato
         `update orders set source_party=$1, source_party_id=$2, customer_name_snapshot=$3, customer_code_snapshot=$4, phone_snapshot=$5,
          delivery_date=$6, type=$7, product_id=$8, product_name_snapshot=$9, payment_method=$10, custom_payment_method=$11,
          materials_status=$12, machine_name=$13, worker_name=$14, operation_methods=$15, operation_attachments=$16, quantity=$17, price=$18, paid=$19, old_account=$20, status=$21, work_stage=$22, notes=$23,
-         message_text=$24, quality_notes=$25, damaged_pieces=$26, production_notes=$27, finishing_notes=$28, details=$29, draft=$30, updated_by=$31, color=$32
-         where id=$33`,
-        [next.source_party, orderPartyId || null, next.customer_name_snapshot, next.customer_code_snapshot, next.phone_snapshot, next.delivery_date, next.type, order.productId ?? null, next.product_name_snapshot, next.payment_method, next.custom_payment_method, next.materials_status, next.machine_name, next.worker_name, next.operation_methods, next.operation_attachments, next.quantity, next.price, next.paid, next.old_account, next.status, next.work_stage, next.notes, next.message_text, next.quality_notes, next.damaged_pieces, next.production_notes, next.finishing_notes, next.details, next.draft, req.user!.id, next.color, id],
+         message_text=$24, quality_notes=$25, damaged_pieces=$26, production_notes=$27, finishing_notes=$28, details=$29, draft=$30, updated_by=$31, color=$32, logo_name=$33
+         where id=$34`,
+        [next.source_party, orderPartyId || null, next.customer_name_snapshot, next.customer_code_snapshot, next.phone_snapshot, next.delivery_date, next.type, order.productId ?? null, next.product_name_snapshot, next.payment_method, next.custom_payment_method, next.materials_status, next.machine_name, next.worker_name, next.operation_methods, next.operation_attachments, next.quantity, next.price, next.paid, next.old_account, next.status, next.work_stage, next.notes, next.message_text, next.quality_notes, next.damaged_pieces, next.production_notes, next.finishing_notes, next.details, next.draft, req.user!.id, next.color, next.logo_name, id],
       );
       await recordOrderEdit(client, id, req.user!, changes);
     });
@@ -1894,7 +1895,7 @@ app.get("/api/production/:stage/archive", requireAuth, requireProductionPermissi
       case $1 when 'embroidery' then o.worker_name when 'printing' then o.printing_worker else o.sewing_worker end,
       null::integer,jsonb_build_object('order_number',o.order_number,'customer_name_snapshot',o.customer_name_snapshot,
       'source_party',o.source_party,'type',o.type,'color',o.color,'quantity',o.quantity,'delivery_date',o.delivery_date,
-      'logo',(select string_agg(i.logo_place,'، ') from order_items i where i.order_id=o.id))
+      'logo',coalesce(nullif(o.logo_name,''),(select string_agg(i.logo_place,'، ') from order_items i where i.order_id=o.id)))
     from orders o where not o.draft and o.work_stage in ('finishing','completed')
       and (($1='printing' and o.printing_status='done') or ($1='sewing' and o.sewing_status='done')
         or ($1='embroidery' and o.type='تطريز' and exists(select 1 from audit_logs a where a.entity_id=o.id

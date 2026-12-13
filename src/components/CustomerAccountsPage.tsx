@@ -19,6 +19,7 @@ type AccountOrder = {
   client_code?: string;
   phone?: string;
   logo_place?: string;
+  logoName?: string;
   logo_status?: string;
   color?: string;
   quantity?: number;
@@ -206,7 +207,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
     const seen = new Set<string>();
     const values: string[] = [];
     for (const order of customerOrders) {
-      const value = String(order.logo_place || order.logo_status || "").trim();
+      const value = String(order.logoName || order.logo_place || order.logo_status || "").trim();
       if (value && !seen.has(value)) { seen.add(value); values.push(value); }
     }
     return values;
@@ -427,7 +428,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
     const order = availableOrders.find((item) => item.id === orderId);
     const patch: Partial<ChargeDraft> = { orderId };
     if (order) {
-      const orderLogo = String(order.logo_place || order.logo_status || "").trim();
+      const orderLogo = String(order.logoName || order.logo_place || order.logo_status || "").trim();
       if (orderLogo) patch.logo = orderLogo;
       if (Number(order.quantity || 0) > 0) patch.quantity = String(order.quantity);
       if (Number(order.price || 0) > 0) patch.price = String(order.price);

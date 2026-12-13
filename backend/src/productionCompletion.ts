@@ -73,7 +73,7 @@ export async function completeProductionOrder(id: string, stage: ProductionKind,
     const assignment = (await activeMachineAssignments(client)).find(a=>a.order_id===id);
     if (assignment) {snapshot.machine_assignment = assignment;completedMachine=assignment.machine_name;}
   }
-  snapshot.logo=logos.rows.map(r=>r.logo_place).filter(Boolean).join("، ");
+  snapshot.logo=String(previous.logo_name||"")||logos.rows.map(r=>r.logo_place).filter(Boolean).join("، ");
   await client.query("insert into production_stage_completions(order_id,stage,completed_by,worker_name,priority,snapshot) values($1,$2,$3,$4,$5,$6::jsonb)",[id,stage,userId,worker,active.findIndex(o=>o.id===id)+1,JSON.stringify(snapshot)]);
   const current=(await client.query<OrderRecord>(`update orders set ${stage==="embroidery"?"":""+statusColumn+"='done',"} status='WORKER_DONE',work_stage='finishing',updated_by=$2 where id=$1 returning *`,[id,userId])).rows[0];
   if (completedMachine) await compactMachineQueue(client,completedMachine);

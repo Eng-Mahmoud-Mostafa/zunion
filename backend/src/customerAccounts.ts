@@ -64,7 +64,7 @@ export type StatementFilters = {
 
 /** Orders carry their own money; the ledger only holds manual postings. */
 const ORDER_DATE = "coalesce(o.delivery_date, o.created_at::date)";
-const ORDER_LOGO = "coalesce(nullif(lg.logo_place, ''), nullif(p.logo_placement, ''), '')";
+const ORDER_LOGO = "coalesce(nullif(o.logo_name, ''), nullif(lg.logo_place, ''), nullif(p.logo_placement, ''), '')";
 /**
  * The live customer record wins, because a payment posted without an order has
  * no order snapshot to borrow a name from. Only then fall back to the snapshot

@@ -29,7 +29,7 @@ try {
     create table users (id uuid primary key default gen_random_uuid(), full_name text, username text);
     create table customers (id uuid primary key default gen_random_uuid(), name text, code text, phone text, source_party text, old_balance numeric default 0);
     create table products (id uuid primary key, logo_placement text);
-    create table orders (id uuid primary key default gen_random_uuid(), customer_id uuid, order_number text, customer_name_snapshot text, product_name_snapshot text, type text, color text, product_id uuid, quantity numeric, price numeric, total numeric, paid numeric default 0, draft boolean default false, delivery_date date, created_by uuid, created_at timestamptz default now());
+    create table orders (id uuid primary key default gen_random_uuid(), customer_id uuid, order_number text, customer_name_snapshot text, product_name_snapshot text, type text, color text, logo_name text, product_id uuid, quantity numeric, price numeric, total numeric, paid numeric default 0, draft boolean default false, delivery_date date, created_by uuid, created_at timestamptz default now());
     create table order_items (id uuid primary key default gen_random_uuid(), order_id uuid, logo_place text);
     create table customer_accounts (id uuid primary key default gen_random_uuid(), customer_id uuid unique);
     create table customer_account_transactions (id uuid primary key default gen_random_uuid(), account_id uuid, customer_id uuid, txn_date date, entry_type text, order_id uuid, description text, logo text, quantity numeric default 0, price numeric default 0, debit numeric default 0, credit numeric default 0, client_key text unique, created_by uuid, created_at timestamptz default now());

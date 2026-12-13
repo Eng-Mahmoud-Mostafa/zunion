@@ -32,6 +32,7 @@ const REQUIRED_ORDER_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["product_id", "uuid"],
   ["product_name_snapshot", "text"],
   ["color", "text"],
+  ["logo_name", "text"],
   ["payment_method", "text not null default 'cash'"],
   ["custom_payment_method", "text"],
   ["materials_status", "text not null default ''"],

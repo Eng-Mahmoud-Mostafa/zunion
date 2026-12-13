@@ -37,6 +37,7 @@ export type DbOrder = {
   created_by?: string | null;
   created_by_name?: string | null;
   creator_name?: string | null;
+  logo_name?: string | null;
   logo_place?: string | null;
   logo_status?: string | null;
   logo_image_url?: string | null;
