@@ -2,6 +2,7 @@ import { PopupWindowControls } from "./PopupWindowControls";
 import { roleLabel, sortRoles } from "../../shared/roles";
 import WorkerManager from "./WorkerManager";
 import MachineManager from "./MachineManager";
+import CustomerManager, { type ManagedCustomer } from "./CustomerManager";
 ﻿import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Archive,
@@ -10,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  Contact,
   Cpu,
   Factory,
   Gauge,
@@ -92,7 +94,7 @@ export type SettingsParty = {
   active: boolean;
 };
 
-type SectionId = "overview" | "users" | "roles" | "departments" | "resources" | "parties" | "finance" | "security" | "adminMail";
+type SectionId = "overview" | "users" | "roles" | "departments" | "resources" | "parties" | "customers" | "finance" | "security" | "adminMail";
 
 /** Minimal structural shapes the host app passes down for browser-only mode. */
 type LocalWorkerInput = { id: string; name: string; active: boolean; department: string; card_id?: string | null; phone?: string | null };
@@ -113,6 +115,9 @@ type SettingsPageProps = {
   permissionGroups: SettingsPermissionGroup[];
   capabilities: SettingsCapabilities;
   accountPanel: ReactNode;
+  customers: ManagedCustomer[];
+  nextCustomerCode: (party: string) => string;
+  onCustomersSaved: () => Promise<void>;
   /** Browser-only mode has no backend, so the host supplies live records. */
   localWorkers?: LocalWorkerInput[];
   localMachines?: LocalMachineInput[];
@@ -207,6 +212,7 @@ function localPeriodsFromAudit(entries: LocalAuditEntry[]): PeriodRow[] {
 const SECTIONS: Array<{ id: SectionId; label: string; description: string; icon: typeof Users }> = [
   { id: "overview", label: "نظرة عامة", description: "ملخص حالة النظام والإدارة", icon: LayoutDashboard },
   { id: "users", label: "الأفراد", description: "إنشاء الحسابات وتعديل البيانات والصلاحيات المخصصة", icon: Users },
+  { id: "customers", label: "العملاء", description: "عرض كل العملاء وإضافتهم وتعديل بياناتهم", icon: Contact },
   { id: "roles", label: "الأدوار والصلاحيات", description: "الأدوار مقارنة بالإعدادات وأي مستخدم يمكنه الوصول", icon: ShieldCheck },
   { id: "departments", label: "الأقسام وقنوات التشغيل", description: "أقسام العمال وقنوات الطابور المستخدمة في التشغيل", icon: Factory },
   { id: "resources", label: "الماكينات", description: "إضافة الماكينات وتعديل ترتيبها وحالتها", icon: Cpu },
@@ -556,7 +562,7 @@ function StatusBadge({ status }: { status: "active" | "inactive" }) {
   return <span className={status === "active" ? "badge badge-green" : "badge badge-gray"}>{status === "active" ? "مفعل" : "موقوف"}</span>;
 }
 
-export default function SettingsPage({ username, role, isMaster, useRemoteSettings, permissionGroups, capabilities, accountPanel, localWorkers, localMachines, parties, onCreateParty, onUpdateParty, onAudit }: SettingsPageProps) {
+export default function SettingsPage({ username, role, isMaster, useRemoteSettings, permissionGroups, capabilities, accountPanel, localWorkers, localMachines, parties, onCreateParty, onUpdateParty, onAudit, customers, nextCustomerCode, onCustomersSaved }: SettingsPageProps) {
   const [individualTab, setIndividualTab] = useState("users");
   const [section, setSection] = useState<SectionId>("overview");
   const [query, setQuery] = useState("");
@@ -1244,6 +1250,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       const needle = normalizeText(query);
       if (!needle) return -1;
       if (id === "users") return filteredUsers.length;
+      if (id === "customers") return customers.filter((item) => `${item.client_name} ${item.client_code} ${item.phone}`.toLowerCase().includes(needle)).length;
       if (id === "roles") return roles.filter((item) => `${roleLabel(item.name)} ${item.description}`.toLowerCase().includes(needle)).length;
       if (id === "departments") {
         return [...Object.entries(WORKER_DEPARTMENT_LABELS), ...QUEUE_CHANNELS.map((channel) => [channel.id, channel.label] as [string, string])].filter(([, label]) => label.toLowerCase().includes(needle)).length;
@@ -1256,7 +1263,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       if (id === "overview") return users.filter((item) => `${item.username} ${item.fullName} ${item.role}`.toLowerCase().includes(needle)).length + roles.filter((item) => `${roleLabel(item.name)} ${item.description}`.toLowerCase().includes(needle)).length;
       return 0;
     },
-    [query, filteredUsers, roles, users, workers, machines, auditRows, parties],
+    [query, filteredUsers, roles, users, workers, machines, auditRows, parties, customers],
   );
 
   if (!isMaster) {
@@ -1888,6 +1895,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
     if (id === "overview") return renderOverview();
     if (id === "users") return <><div className="settings-row-actions settings-individual-tabs" role="tablist" aria-label="الأفراد">{[["users", "المستخدمون"], ["parties", "الأطراف"], ["workers", "العمال"]].map(([key, label]) => <button key={key} role="tab" aria-selected={individualTab === key} className={individualTab === key ? "primary-btn" : "ghost-btn"} onClick={() => setIndividualTab(key)}>{label}</button>)}</div>{individualTab === "users" ? renderUsers() : individualTab === "parties" ? (isMaster ? renderParties() : <p>إدارة الأطراف متاحة للمسؤول فقط</p>) : <WorkerManager canManage={isMaster} />}</>;
     if (id === "roles") return renderRoles();
+    if (id === "customers") return <CustomerManager customers={customers} parties={parties || []} nextCode={nextCustomerCode} onSaved={onCustomersSaved} query={query} />;
 
     if (id === "departments") return renderDepartments();
     if (id === "resources") return renderResources();

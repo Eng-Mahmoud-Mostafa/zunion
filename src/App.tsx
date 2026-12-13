@@ -1889,7 +1889,7 @@ function useCustomers(session: Session | null) {
     });
   };
 
-  return { items: customers, setItems: setCustomers };
+  return { items: customers, setItems: setCustomers, refresh: refreshCustomers };
 }
 
 async function syncCustomers(previous: Customer[], next: Customer[]) {
@@ -9548,7 +9548,7 @@ function ZunionApp() {
     const timer = setTimeout(() => setSentNotice(""), 8000);
     return () => clearTimeout(timer);
   }, [sentNotice]);
-  const { items: customers, setItems: setCustomers } = useCustomers(session);
+  const { items: customers, setItems: setCustomers, refresh: refreshCustomers } = useCustomers(session);
   const { items: financeRecords, setItems: setFinanceRecords } = useStoredList<FinanceRecord>(financeKey, []);
   const { items: products, setItems: setProducts } = useProducts(session);
   const { machines, refreshMachines } = useMachines(session);
@@ -10268,6 +10268,9 @@ function ZunionApp() {
             accountPanel={<OptionalPasswordChangePanel session={session} />}
             localMachines={machines}
             parties={parties}
+            customers={customers}
+            nextCustomerCode={(party) => nextCustomerCode(customers, party)}
+            onCustomersSaved={refreshCustomers}
             onCreateParty={handleCreateParty}
             onUpdateParty={handleUpdateParty}
             onAudit={(action, entityType, entityId, oldValue, newValue) => addAudit(session, action, entityType, entityId, oldValue, newValue)}
