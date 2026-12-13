@@ -10753,3 +10753,7 @@ a.cl-pill.red:hover { background: #b80f19; }
 .ws-table tbody tr.ws-row-pending td { background: #b9bdc4 !important; }
 .ws-table tbody tr.ws-row-pending button:disabled { opacity: 0.55; cursor: not-allowed; }
 .ws-pending-label { font-weight: 800; color: #1f2937; white-space: nowrap; }
+
+/* Order details: the customer tracking actions sit with edit and print. */
+.odv-actions { flex-wrap: wrap; }
+.odv-actions a.primary-btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }

@@ -32,6 +32,8 @@ import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
 import { ensureSeededUsers } from "./seed.js";
 import { ensureSchema } from "./ensureSchema.js";
 import { financeChanged, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
+import { trackingToken, trackedOrderId, trackingPage } from "./tracking.js";
+import { whatsappNumber } from "./whatsapp.js";
 import { readProductionQueue, saveProductionQueue, completeProductionOrder, AWAITING_FINISHING_SQL } from "./productionCompletion.js";
 
 const app = express();
@@ -77,6 +79,8 @@ const serviceRoutedPrefixes = [
   "/finance",
   "/users",
   "/roles",
+  "/finishing",
+  "/track",
 ];
 
 app.use((req, _res, next) => {
@@ -1928,6 +1932,25 @@ app.get("/api/finishing/upcoming", requireAuth, requireAppPermission("finishing.
      from orders o ${CREATOR_NAME_JOIN} where ${AWAITING_FINISHING_SQL} order by o.delivery_date, o.created_at`,
   );
   res.json({ orders: rows });
+});
+
+app.get("/api/orders/:id/tracking-link", requireAuth, requireAppPermission("orders.view"), async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const order = await loadOrder(param(req.params.id));
+  if (!order || order.draft) return res.status(404).json({ message: "الأوردر غير موجود" });
+  res.json({ path: `/api/track/${trackingToken(String(order.id))}`, whatsapp: whatsappNumber(order.phone_snapshot) });
+});
+
+// Public by design: the signed link is the customer's only credential, and the
+// page shows the stage of that one order.
+app.get("/api/track/:token", async (req, res) => {
+  const id = trackedOrderId(param(req.params.token));
+  const { rows } = id
+    ? await query<{ order_number: string; type: string | null; delivery_date: unknown; work_stage: string; status: string }>(
+        "select order_number, type, delivery_date, work_stage, status from orders where id=$1 and draft=false", [id])
+    : { rows: [] };
+  res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+  res.status(rows[0] ? 200 : 404).type("html").send(trackingPage(rows[0] ?? null));
 });
 
 app.patch("/api/orders/:id/finishing", requireAuth, requireRole("Master", "Helper", "Operator", "Supervisor", "Worker", "Finishing", "Finish"), async (req, res) => {

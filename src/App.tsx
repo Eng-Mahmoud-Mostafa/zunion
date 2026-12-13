@@ -92,6 +92,7 @@ import CustomerLedgerPage from "./components/CustomerLedgerPage";
 import CustomerAccountsPage from "./components/CustomerAccountsPage";
 import { DraggableDialog } from "./components/DraggableDialog";
 import { PartySelect, activePartyNames } from "./components/PartyManager";
+import CustomerTracking from "./components/CustomerTracking";
 import SettingsPage, { type SettingsCapabilities } from "./components/SettingsPage";
 import { formatDateArabic, formatDateTimeCairo, formatDateTimeEnglish, formatMoney, formatNumber, normalizeDigitsToEnglish } from "./utils/formatters";
 import {
@@ -2862,6 +2863,7 @@ function OrderDetailsReadView({ order, canEdit, onEdit, onPrint, onViewImage }: 
         <div className="odv-actions">
           {canEdit ? <button type="button" className="primary-btn nf-btn" onClick={onEdit}><Pencil size={16} /> تعديل الأوردر</button> : null}
           {onPrint ? <button type="button" className="primary-btn nf-btn" onClick={onPrint}><Printer size={16} /> طباعة</button> : null}
+          {order.id && !order.draft ? <CustomerTracking orderId={order.id} orderNumber={order.order_number} customerName={order.client_name} /> : null}
         </div>
       </div>
 
