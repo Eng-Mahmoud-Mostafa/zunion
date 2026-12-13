@@ -96,7 +96,9 @@ app.get("/api/finance/maintenance", requireAppPermission("dailyAccounts.view"), 
 app.post("/api/finance/maintenance/unlock", requireAppPermission("dailyAccounts.view"), unlockMaintenance);
 app.use(["/api/finance", "/api/monthly-periods", "/api/expenses", "/api/incomes", "/api/reports"], requireAppPermission("dailyAccounts.view"), requireMaintenance);
 
-app.use(["/api/account-ledger", "/api/account-balances", "/api/customer-accounts"], requireAppPermission("customers.view"), requireMaintenance);
+// Customer accounts need the module permission only. The maintenance password
+// guards the expenses and revenues area alone (the owner's choice).
+app.use(["/api/account-ledger", "/api/account-balances", "/api/customer-accounts"], requireAppPermission("customers.view"));
 app.get("/api/health", async (_req, res) => {
   let dbStatus: string;
   let productionSchema = "unavailable";
