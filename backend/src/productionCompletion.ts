@@ -38,6 +38,9 @@ export async function activeQueue(client: PoolClient, stage: ProductionKind, sav
  const ranks = new Map(saved.map((id,i)=>[id,i]));
  return rows.sort((a,b)=>(ranks.get(a.id)??Number.MAX_SAFE_INTEGER)-(ranks.get(b.id)??Number.MAX_SAFE_INTEGER));
 }
+/** Orders still on a التشغيل queue, listed read-only for the finishing team. */
+export const AWAITING_FINISHING_SQL = `o.draft = false and o.work_stage in ('new','operation')
+ and (o.type in (${[...types.sewing, ...types.printing].map(type => `'${type}'`).join(",")}) or (${ACTIVE_EMBROIDERY_SQL}))`;
 export async function readProductionQueue(stage: ProductionKind) {
  return tx(async client=>{ const saved=await lockQueue(client,stage); const orders=await activeQueue(client,stage,saved.order_ids); return {revision:saved.revision,orders}; });
 }

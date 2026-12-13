@@ -32,7 +32,7 @@ import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
 import { ensureSeededUsers } from "./seed.js";
 import { ensureSchema } from "./ensureSchema.js";
 import { financeChanged, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
-import { readProductionQueue, saveProductionQueue, completeProductionOrder } from "./productionCompletion.js";
+import { readProductionQueue, saveProductionQueue, completeProductionOrder, AWAITING_FINISHING_SQL } from "./productionCompletion.js";
 
 const app = express();
 let ready: Promise<void> = Promise.resolve();
@@ -1920,12 +1920,23 @@ app.patch("/api/orders/:id/complete-production", requireAuth, requireProductionP
   res.json({ ok: true, order: stripFinancial(result.current, req) });
 });
 
+// What is coming to التشطيب: only the columns that page shows, no prices or phones.
+app.get("/api/finishing/upcoming", requireAuth, requireAppPermission("finishing.view"), async (_req, res) => {
+  const { rows } = await query(
+    `select o.id, o.order_number, o.delivery_date, o.customer_name_snapshot, o.source_party, o.type, o.color, o.logo_name, o.quantity,
+       ${CREATOR_NAME_SQL} as creator_name
+     from orders o ${CREATOR_NAME_JOIN} where ${AWAITING_FINISHING_SQL} order by o.delivery_date, o.created_at`,
+  );
+  res.json({ orders: rows });
+});
+
 app.patch("/api/orders/:id/finishing", requireAuth, requireRole("Master", "Helper", "Operator", "Supervisor", "Worker", "Finishing", "Finish"), async (req, res) => {
   const id = param(req.params.id);
   const parsed = finishingSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid finishing", issues: parsed.error.issues });
   const oldOrder = await loadOrder(id);
   if (!oldOrder) return res.status(404).json({ message: "Order not found" });
+  if (["new", "operation"].includes(String(oldOrder.work_stage))) return res.status(409).json({ message: "الأوردر ما زال قيد التنفيذ في التشغيل ولا يمكن تعديله قبل إنهائه" });
   const finishingViolation = await assertWorkerDepartment(parsed.data.finishing_worker ?? "", "finishing");
   if (finishingViolation) return res.status(400).json({ message: finishingViolation });
   await query(

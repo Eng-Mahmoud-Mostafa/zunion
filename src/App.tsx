@@ -6772,6 +6772,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
   const [printingLoading, setPrintingLoading] = useState(false);
   const [printingError, setPrintingError] = useState("");
   const [finishingRows, setFinishingRows] = useState<FinishingRow[]>([]);
+  const [upcomingRows, setUpcomingRows] = useState<FinishingRow[]>([]);
   const [finishingLoading, setFinishingLoading] = useState(false);
   const [finishingError, setFinishingError] = useState("");
   const wsWrapRef = useRef<HTMLDivElement | null>(null);
@@ -6894,9 +6895,14 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       .then((payload) => { if (active) setFinishingRows(payload.orders.map(finishingRowFromRaw)); })
       .catch((error) => { if (active) setFinishingError(error instanceof Error ? error.message : "تعذر تحميل أوردرات التشطيب."); })
       .finally(() => { if (active) setFinishingLoading(false); });
-    void refresh();
-    const unsubscribe=subscribeProductionChanges(()=>{void refresh();});
-    const stopPolling=pollWhileVisible(refresh,30_000);
+    // Orders still in التشغيل, shown locked. A failure here leaves the main list usable.
+    const refreshUpcoming = () => backendJson<{ orders: Array<Record<string, unknown>> }>("/api/finishing/upcoming")
+      .then((payload) => { if (active) setUpcomingRows(payload.orders.map(finishingRowFromRaw)); })
+      .catch((error) => console.warn("[Zunion] Upcoming finishing orders failed to load.", error));
+    const refreshAll = () => Promise.all([refresh(), refreshUpcoming()]);
+    void refreshAll();
+    const unsubscribe=subscribeProductionChanges(()=>{void refreshAll();});
+    const stopPolling=pollWhileVisible(refreshAll,30_000);
     return () => {active=false;unsubscribe();stopPolling();};
   }, [queue]);
 
@@ -7489,7 +7495,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && <EmptyRow colSpan={finishingHeaders.length} />}
+              {rows.length === 0 && upcomingRows.length === 0 && <EmptyRow colSpan={finishingHeaders.length} />}
               {rows.map((row) => (
                 <tr key={row.id} className={highlightOrderId === row.id ? "ws-row-highlight" : undefined} data-order-row-id={row.id}>
                   <td className="ws-user" title={row.addedBy}>{row.addedBy}</td>
@@ -7544,6 +7550,23 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
                     {finishingCellFeedback(row.id)}
                   </td>
                   {hasPermission(session, "finishing.print") && <td className="ws-cell-action"><button type="button" className="ghost-btn compact finishing-label-print" aria-label={`طباعة ليبل 10×10 للأوردر ${row.orderNumber}`} onClick={() => void printFinishingLabel(row.id)}><Printer size={14} /> طباعة 10×10</button></td>}
+                </tr>
+              ))}
+              {upcomingRows.filter((row) => !rows.some((current) => current.id === row.id)).map((row) => (
+                <tr key={row.id} className="ws-row-pending" data-order-row-id={row.id} title="الأوردر ما زال في التشغيل">
+                  <td className="ws-user" title={row.addedBy}>{row.addedBy}</td>
+                  <td className="ws-num"><span className="ws-num-static">{row.orderNumber}</span></td>
+                  <td className="ws-date">{row.deliveryDate || ""}</td>
+                  <td>{row.client}</td>
+                  <td>{row.party || "—"}</td>
+                  <td>{row.type}</td>
+                  <td>{row.color || "—"}</td>
+                  <td className="ws-logo">{row.logo || "—"}</td>
+                  <td className="ws-qty">{row.quantity || ""}</td>
+                  <td className="ws-worker"><button type="button" className="ws-cell-edit" disabled>—</button></td>
+                  <td className="ws-problem"><button type="button" className="ws-cell-edit ws-problem-text" disabled>أضف مشكلة</button></td>
+                  <td className="ws-cell-action"><span className="ws-pending-label">قيد التنفيذ</span></td>
+                  {hasPermission(session, "finishing.print") && <td className="ws-cell-action"><button type="button" className="ghost-btn compact finishing-label-print" disabled><Printer size={14} /> طباعة 10×10</button></td>}
                 </tr>
               ))}
             </tbody>

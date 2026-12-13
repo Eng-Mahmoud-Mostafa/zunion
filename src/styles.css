@@ -10748,3 +10748,8 @@ a.cl-pill.red:hover { background: #b80f19; }
 
 .stitch-count { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: #08243d; }
 .stitch-count output { font-weight: 700; }
+
+/* التشطيب: orders still in التشغيل are shaded and locked. */
+.ws-table tbody tr.ws-row-pending td { background: #b9bdc4 !important; }
+.ws-table tbody tr.ws-row-pending button:disabled { opacity: 0.55; cursor: not-allowed; }
+.ws-pending-label { font-weight: 800; color: #1f2937; white-space: nowrap; }
