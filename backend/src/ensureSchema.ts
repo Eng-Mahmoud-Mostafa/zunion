@@ -2,6 +2,7 @@ import { MAINTENANCE_DDL } from "./financeMaintenance.js";
 import { ORDER_CREATOR_DDL } from "./creatorNames.js";
 import { SESSION_REVOCATION_DDL } from "./sessionRevocation.js";
 import { WORKER_PROFILE_DDL } from "./workerProfile.js";
+import { WHATSAPP_DDL } from "./whatsapp.js";
 import { reconcileMachineAssignments } from "./machines.js";
 import { MACHINE_SLOT_DDL } from "./machineAssignments.js";
 import { PRODUCTION_DDL } from "./productionCompletion.js";
@@ -514,6 +515,7 @@ async function syncSchemaDrift(log: (msg: string) => void) {
     unique (recipient_key, event_key)
   )`), log, "notifications table");
   await guarded(() => query("create index if not exists notifications_recipient_recent_idx on notifications (recipient_key, created_at desc)"), log, "notifications index");
+  await guarded(() => query(WHATSAPP_DDL), log, "whatsapp messages table");
   await syncOrdersColumns(log);
   await syncCustomersColumns(log);
   await syncOrderCompletion(log);

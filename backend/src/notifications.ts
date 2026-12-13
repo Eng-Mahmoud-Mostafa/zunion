@@ -1,5 +1,6 @@
 import { authorizationDirectory } from "./authorization.js";
 import { query } from "./db.js";
+import { sendOrderWhatsApp } from "./whatsapp.js";
 import { effectivePermissions, type PermissionKey } from "./permissions.js";
 
 type Profile = {
@@ -99,6 +100,8 @@ async function publish(kind: string, eventKey: string, title: string, body: stri
 
 export async function orderChanged(previous: OrderRecord | null, current: OrderRecord) {
   if (current.draft) return;
+  // The client hears about the same stage changes the staff do.
+  await sendOrderWhatsApp(previous, current);
   const version = new Date(current.updated_at ?? Date.now()).toISOString();
   const number = current.order_number;
   if (current.work_stage === "operation" && previous?.work_stage !== "operation") {
