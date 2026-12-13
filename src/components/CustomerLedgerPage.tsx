@@ -1,4 +1,5 @@
 import { PopupWindowControls } from "./PopupWindowControls";
+import { MaintenanceUnlock } from "./MaintenanceUnlock";
 import { FinancialSummary, OrderReference } from "./FinanceReferenceDashboard";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Loader2, Lock, Coins, FilePlus2, FileText, IdCard, Info, Layers, Plus, Printer, Search, ShoppingCart, UserRound, Users, Wallet, X } from "lucide-react";
@@ -282,6 +283,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const [tick, setTick] = useState(0);
+  const [locked, setLocked] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   // payment modal
@@ -359,6 +361,13 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
     }
   }
 
+  useEffect(() => {
+    if (workspacePeriod) return;
+    const onLocked = () => setLocked(true);
+    window.addEventListener("finance-locked", onLocked);
+    return () => window.removeEventListener("finance-locked", onLocked);
+  }, [workspacePeriod]);
+
   // Load the whole ledger of the selected customer/period (pages are followed so balances stay exact).
   useEffect(() => {
     if (!customerId) { setData(null); return; }
@@ -382,6 +391,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
         if (workspacePeriod || !page.hasMore || page.rows.length === 0) break;
         offset += page.rows.length;
       }
+      if (active) setLocked(false);
       if (active && first) setData({ ...first, rows: collected, hasMore: workspacePeriod?first.hasMore:false });
     })()
       .catch((err: unknown) => {
@@ -587,7 +597,8 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
       {workspacePeriod && <div className="finance-toolbar"><button disabled={pageOffset===0} onClick={()=>setPageOffset(Math.max(0,pageOffset-100))}>السابق</button><span>{view?.total??0} حركة</span><button disabled={!view?.hasMore} onClick={()=>setPageOffset(pageOffset+100)}>التالي</button></div>}
       {notice ? <div className={`cl-notice${notice.ok ? " ok" : " bad"}`} role="status">{notice.text}</div> : null}
-      {error ? <div className="cl-notice bad" role="alert">{error}</div> : null}
+      {locked ? <MaintenanceUnlock onUnlocked={() => { setLocked(false); setError(""); setTick((value) => value + 1); }} />
+        : error ? <div className="cl-notice bad" role="alert">{error}</div> : null}
 
       {!customerId ? (
         <div className="cl-empty">
