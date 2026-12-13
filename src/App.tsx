@@ -331,7 +331,9 @@ function workerDepartmentLabel(department: string): string {
 
 function queueWorkerDepartment(queue?: string): string {
   if (queue === "worker") return "operation";
-  if (queue === "sewing" || queue === "printing" || queue === "finish") return queue;
+  // The page is keyed "finish" but workers are stored under "finishing".
+  if (queue === "finish") return "finishing";
+  if (queue === "sewing" || queue === "printing") return queue;
   return "";
 }
 
