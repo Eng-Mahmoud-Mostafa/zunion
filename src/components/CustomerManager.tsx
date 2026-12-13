@@ -27,6 +27,7 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
   const [draft, setDraft] = useState<(Omit<ManagedCustomer, "id"> & { id?: string }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [doomed, setDoomed] = useState<ManagedCustomer | null>(null);
 
   const needle = (search || query).trim().toLowerCase();
   const rows = customers
@@ -75,6 +76,26 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
     }
   }
 
+  // The server refuses to delete a customer that has orders or account records.
+  async function remove() {
+    if (!doomed || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/customers/${encodeURIComponent(doomed.id)}`, { method: "DELETE", credentials: "include" });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message || "تعذر حذف العميل");
+      }
+      await onSaved();
+      setDoomed(null);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const title = draft?.id ? "تعديل عميل" : "إضافة عميل";
 
   return (
@@ -82,7 +103,7 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
       <div className="settings-card-head">
         <div>
           <h2>العملاء</h2>
-          <p className="muted">عرض كل العملاء وإضافتهم وتعديل بياناتهم. عدد العملاء: {customers.length}</p>
+          <p className="muted">عرض كل العملاء وإضافتهم وتعديل بياناتهم وحذفهم. عدد العملاء: {customers.length}</p>
         </div>
         <button type="button" className="primary-btn" onClick={() => open()}>إضافة عميل</button>
       </div>
@@ -102,13 +123,25 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
                 <td dir="ltr">{customer.phone || "-"}</td>
                 <td>{customer.source_person || "-"}</td>
                 <td>{customer.address || "-"}</td>
-                <td><button type="button" className="ghost-btn compact" onClick={() => open(customer)}>تعديل</button></td>
+                <td><div className="settings-inline"><button type="button" className="ghost-btn compact" onClick={() => open(customer)}>تعديل</button><button type="button" className="ghost-btn compact" onClick={() => { setError(""); setDoomed(customer); }}>حذف</button></div></td>
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={6}>لا يوجد عملاء</td></tr>}
           </tbody>
         </table>
       </div>
+      {doomed && (
+        <DraggableDialog dialogClassName="ws-modal ws-management-modal" headClassName="ws-modal-head" title={<h2>حذف عميل</h2>} ariaLabel="حذف عميل" onClose={() => { if (!busy) setDoomed(null); }} closeDisabled={busy}>
+          <div className="settings-form-grid">
+            {error && <p className="settings-alert error" role="alert">{error}</p>}
+            <p>هل تريد حذف العميل <strong>{doomed.client_name || doomed.client_code || "بدون اسم"}</strong> نهائياً؟ لا يمكن التراجع عن الحذف.</p>
+            <div className="settings-inline">
+              <button type="button" className="primary-btn" disabled={busy} onClick={() => void remove()}>{busy ? "جارٍ الحذف..." : "حذف"}</button>
+              <button type="button" className="ghost-btn" disabled={busy} onClick={() => setDoomed(null)}>إلغاء</button>
+            </div>
+          </div>
+        </DraggableDialog>
+      )}
       {draft && (
         <DraggableDialog dialogClassName="ws-modal ws-management-modal" headClassName="ws-modal-head" title={<h2>{title}</h2>} ariaLabel={title} onClose={() => { if (!busy) setDraft(null); }} closeDisabled={busy}>
           <form className="settings-form-grid" onSubmit={(event) => { event.preventDefault(); void save(); }}>
