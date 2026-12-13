@@ -29,17 +29,19 @@ export function buildOrderPrintHtml(order: OrderPrintData, qr: string): string {
     .toolbar button { background: #ed1525; color: white; border: 0; padding: 9px 20px; border-radius: 6px; cursor: pointer; font: inherit; }
     .toolbar button:disabled { opacity: .5; }
     .sheet { width: 285mm; margin: 12px auto; }
-    .layout { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4mm; }
+    /* The worksheet gets two thirds of the page so its small figures stay readable. */
+    .layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2.2fr); gap: 3mm; }
     .layout.single { grid-template-columns: minmax(0,1fr); }
     .info { display: flex; flex-direction: column; min-width: 0; min-height: 191mm; }
     header { display: grid; grid-template-columns: 21mm minmax(0,1fr); align-items: center; gap: 4mm; margin-bottom: 2mm; }
     .header-main { min-width: 0; border-inline-start: .5mm solid #444; padding: 2mm 0; padding-inline-start: 4mm; }
-    header h1 { font-size: 21pt; margin: 0; }
+    header h1 { font-size: 18pt; margin: 0; }
     .continuation { font-size: 13pt; font-weight: bold; margin-top: 2mm; }
     .screen-page-number { text-align: center; margin-top: 4mm; font-size: 10pt; }
     .order-number { direction: ltr; unicode-bidi: isolate; display: inline-block; }
     .qr { width: 21mm; height: 21mm; object-fit: contain; }
-    .fields { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1.65fr) minmax(0,1.65fr) minmax(0,1fr); gap: 2mm 1.5mm; }
+    .fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.5mm; }
+    .layout.single .fields { grid-template-columns: repeat(4,minmax(0,1fr)); }
     .field { border: 1px solid #555; padding: 1mm 3mm; border-radius: 1.5mm; min-width: 0; }
     .field b { display: block; font-size: 8.5pt; margin-bottom: .5mm; }
     .field span { font-size: 10pt; overflow-wrap: anywhere; }
@@ -52,7 +54,7 @@ export function buildOrderPrintHtml(order: OrderPrintData, qr: string): string {
     figure { margin: 0; min-width: 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
     .illustration { flex: 1; min-height: 75mm; position: relative; border: 1px solid #555; border-radius: 3mm; overflow: hidden; }
     .illustration img { position: absolute; inset: 2mm; width: calc(100% - 4mm); height: calc(100% - 4mm); object-fit: contain; }
-    .work-order { border-inline-start: 1px solid #888; padding-inline-start: 4mm; align-self: start; }
+    .work-order { border-inline-start: 1px solid #888; padding-inline-start: 3mm; align-self: start; }
     .work-order img { display: block; width: 100%; height: 191mm; object-fit: contain; object-position: center top; }
     @media screen { body { background: #e5e7eb; } .sheet { background: white; padding: 6mm 6mm 10mm; width: 297mm; min-height: 210mm; box-shadow: 0 2px 12px #0002; } }
     @media print { .toolbar, .screen-page-number { display: none; } .sheet { width: auto; margin: 0; } header, .field { break-inside: avoid; } .sheet + .sheet { break-before: page; page-break-before: always; } }
