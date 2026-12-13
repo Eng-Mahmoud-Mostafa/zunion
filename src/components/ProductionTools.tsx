@@ -1,3 +1,4 @@
+import { pollWhileVisible } from "../lib/polling";
 import { PopupWindowControls } from "./PopupWindowControls";
 import { creatorName } from "../lib/creatorName";
 import { DraggableDialog } from "./DraggableDialog";
@@ -18,7 +19,7 @@ export function useProductionQueue(stage:Stage|undefined, refresh:unknown) {
   if(!stage||stage==="embroidery") return;
   let active=true;
   const load=()=>request(`/api/production/${stage}/queue`).then(data=>{if(active){setIds(data.orders.map((o:QueueRow)=>o.id));setRevision(data.revision);setError("");}}).catch(e=>{if(active)setError(e.message);});
-  void load(); const timer=window.setInterval(load,15000); return ()=>{active=false;window.clearInterval(timer);};
+  void load(); const stopPolling=pollWhileVisible(load,60_000); return ()=>{active=false;stopPolling();};
  },[stage,refresh]);
  return {ids,revision,error,setIds,setRevision};
 }
@@ -38,8 +39,8 @@ export default function ProductionTools({stage,canReorder,onOrderClick,onSaved}:
  }
  useEffect(()=>{if(panel!=="archive")return;let active=true;let generation=0;
   const refresh=async()=>{const requestId=++generation;try{const data=await request(`/api/production/${stage}/archive`);if(active&&requestId===generation)setArchive(data.completions);}catch{/* Keep current archive and retry on next refresh. */}};
-  const unsubscribe=subscribeProductionChanges(()=>{void refresh();});const timer=window.setInterval(refresh,5000);
-  return()=>{active=false;generation++;unsubscribe();window.clearInterval(timer);};
+  const unsubscribe=subscribeProductionChanges(()=>{void refresh();});const stopPolling=pollWhileVisible(refresh,30_000);
+  return()=>{active=false;generation++;unsubscribe();stopPolling();};
  },[panel,stage]);
  function move(from:number,to:number){if(to<0||to>=rows.length||busy)return;setRows(current=>{const next=[...current];const [row]=next.splice(from,1);next.splice(to,0,row);return next;});}
  async function save(){setBusy(true);setError("");try {await request(`/api/production/${stage}/queue`,"PUT",{ids:rows.map(r=>r.id),revision});onSaved();setPanel(null);}catch(e){setError(e instanceof Error?e.message:"تعذر الحفظ");}finally{setBusy(false);}}

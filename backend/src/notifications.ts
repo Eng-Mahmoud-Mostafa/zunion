@@ -140,13 +140,17 @@ async function viewer(username: string) {
   return profile ? { profile, permissions: permissionSet(profile, rolePermissions) } : null;
 }
 
-async function readable(notice: Notice, profile: Profile, permissions: Set<string>): Promise<boolean> {
-  if (notice.kind === "finance") return canReceive("finance", profile, permissions);
-  if (!notice.target_id) return false;
-  const result = await query<OrderRecord>(`select id, order_number, work_stage, status, draft, created_by, worker_name,
-    sewing_worker, printing_worker, finishing_worker, operation_workers, operation_supervisors from orders where id::text=$1`, [notice.target_id]);
-  const order = result.rows[0];
-  return Boolean(order && canReceive(notice.kind, profile, permissions, order));
+/** Filters notices to those still visible, loading all referenced orders in one query. */
+async function readableOnly(notices: Notice[], profile: Profile, permissions: Set<string>): Promise<Notice[]> {
+  const ids = [...new Set(notices.filter((notice) => notice.kind !== "finance" && notice.target_id).map((notice) => notice.target_id as string))];
+  const orders = ids.length ? (await query<OrderRecord>(`select id, order_number, work_stage, status, draft, created_by, worker_name,
+    sewing_worker, printing_worker, finishing_worker, operation_workers, operation_supervisors from orders where id::text=any($1::text[])`, [ids])).rows : [];
+  const byId = new Map(orders.map((order) => [String(order.id), order]));
+  return notices.filter((notice) => {
+    if (notice.kind === "finance") return canReceive("finance", profile, permissions);
+    const order = notice.target_id ? byId.get(notice.target_id) : undefined;
+    return Boolean(order && canReceive(notice.kind, profile, permissions, order));
+  });
 }
 
 async function dueAlerts(profile: Profile, permissions: Set<string>) {
@@ -157,12 +161,20 @@ async function dueAlerts(profile: Profile, permissions: Set<string>) {
     and work_stage not in ('completed','cancelled') order by delivery_date desc limit 200`);
   const dateParts = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const today = ["year", "month", "day"].map((part) => dateParts.find((item) => item.type === part)?.value ?? "").join("-");
-  await Promise.all(rows.filter((order) => canReceive("delivery", profile, permissions, order)).map((order) => {
+  const due = rows.filter((order) => canReceive("delivery", profile, permissions, order)).map((order) => {
     const overdue = String(order.delivery_date) < today;
-    return add(profile, `delivery:${overdue ? "overdue" : "upcoming"}:${order.id}:${order.delivery_date}`, "delivery",
-      overdue ? "موعد تسليم متأخر" : "موعد تسليم قريب",
-      `الأوردر ${order.order_number} · ${order.delivery_date}`, "order", order.id);
-  }));
+    return {
+      event_key: `delivery:${overdue ? "overdue" : "upcoming"}:${order.id}:${order.delivery_date}`,
+      title: overdue ? "موعد تسليم متأخر" : "موعد تسليم قريب",
+      body: `الأوردر ${order.order_number} · ${order.delivery_date}`,
+      target_id: order.id,
+    };
+  });
+  if (!due.length) return;
+  await query(`insert into notifications (recipient_key, event_key, kind, title, body, target_kind, target_id)
+    select $1, d.event_key, 'delivery', d.title, d.body, 'order', d.target_id
+    from jsonb_to_recordset($2::jsonb) as d(event_key text, title text, body text, target_id text)
+    on conflict (recipient_key, event_key) do nothing`, [key(profile.username), JSON.stringify(due)]);
 }
 
 export async function notificationsFor(username: string) {
@@ -170,8 +182,7 @@ export async function notificationsFor(username: string) {
   if (!current) return { notifications: [], unreadCount: 0 };
   await dueAlerts(current.profile, current.permissions);
   const { rows } = await query<Notice>(`select * from notifications where recipient_key=$1 order by created_at desc`, [key(username)]);
-  const visible = (await Promise.all(rows.map(async (notice) => ({ notice, allowed: await readable(notice, current.profile, current.permissions) }))))
-    .filter((item) => item.allowed).map((item) => item.notice);
+  const visible = await readableOnly(rows, current.profile, current.permissions);
   return { notifications: visible.slice(0, 50), unreadCount: visible.filter((notice) => !notice.read_at).length };
 }
 
@@ -179,7 +190,7 @@ export async function readNotification(username: string, id: string) {
   const current = await viewer(username);
   if (!current) return false;
   const { rows } = await query<Notice>("select * from notifications where id=$1 and recipient_key=$2", [id, key(username)]);
-  if (!rows[0] || !await readable(rows[0], current.profile, current.permissions)) return false;
+  if (!rows[0] || !(await readableOnly(rows, current.profile, current.permissions)).length) return false;
   await query("update notifications set read_at=coalesce(read_at,now()) where id=$1 and recipient_key=$2", [id, key(username)]);
   return true;
 }
@@ -188,7 +199,6 @@ export async function readAllNotifications(username: string) {
   const current = await viewer(username);
   if (!current) return;
   const { rows } = await query<Notice>("select * from notifications where recipient_key=$1 and read_at is null", [key(username)]);
-  const ids = (await Promise.all(rows.map(async (notice) => ({ notice, allowed: await readable(notice, current.profile, current.permissions) }))))
-    .filter((item) => item.allowed).map((item) => item.notice.id);
+  const ids = (await readableOnly(rows, current.profile, current.permissions)).map((notice) => notice.id);
   if (ids.length) await query("update notifications set read_at=now() where id=any($1::uuid[]) and recipient_key=$2", [ids, key(username)]);
 }

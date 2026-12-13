@@ -1,0 +1,4 @@
+# Never upload local credentials or review output.
+.local
+output
+.playwright-cli

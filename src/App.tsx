@@ -106,6 +106,7 @@ import {
   type OperationStats,
   type ReportsData,
 } from "./services/statsService";
+import { pollWhileVisible } from "./lib/polling";
 import { allPermissionKeys, roleDefaultPermissions, type PermissionKey } from "../shared/permissions";
 
 type OrderStatus = "جديد" | "في التشغيل" | "في التشطيب" | "جاهز" | "تم التسليم" | "مشكلة جودة" | "متأخر";
@@ -1410,6 +1411,8 @@ function productForStorage(product: Product): Product {
   };
 }
 
+const authRejectedEvent = "zunion-auth-rejected";
+
 async function backendJson<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     credentials: "include",
@@ -1417,6 +1420,7 @@ async function backendJson<T>(path: string, options: RequestInit = {}): Promise<
     ...options,
   });
   if (!response.ok) {
+    if ((response.status === 401 || response.status === 403) && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event(authRejectedEvent));
     const raw = await response.text();
     let message = response.statusText;
     try {
@@ -1771,9 +1775,9 @@ function useOrders(session: Session | null) {
   useEffect(() => {
     if (!session) return;
     refreshOrders();
-    const timer = window.setInterval(refreshOrders, 5000);
+    const stopPolling = pollWhileVisible(refreshOrders, 60_000);
     const unsubscribe = subscribeProductionChanges(() => { void refreshOrders(); });
-    return () => { window.clearInterval(timer); unsubscribe(); };
+    return () => { stopPolling(); unsubscribe(); };
   }, [session?.username, session?.email]);
 
   const setOrders: React.Dispatch<React.SetStateAction<Order[]>> = (action) => {
@@ -1864,8 +1868,7 @@ function useCustomers(session: Session | null) {
   useEffect(() => {
     if (!session) return;
     refreshCustomers();
-    const timer = window.setInterval(refreshCustomers, 7000);
-    return () => window.clearInterval(timer);
+    return pollWhileVisible(refreshCustomers, 5 * 60_000);
   }, [session?.username, session?.email]);
 
   const setCustomers: React.Dispatch<React.SetStateAction<Customer[]>> = (action) => {
@@ -1927,8 +1930,7 @@ function useProducts(session: Session | null) {
   useEffect(() => {
     if (!session) return;
     refreshProducts();
-    const timer = window.setInterval(refreshProducts, 7000);
-    return () => window.clearInterval(timer);
+    return pollWhileVisible(refreshProducts, 5 * 60_000);
   }, [session?.username, session?.email]);
 
   const setProducts: React.Dispatch<React.SetStateAction<Product[]>> = (action) => {
@@ -2001,7 +2003,7 @@ function useMachines(session: Session | null) {
     return () => { active = false; };
   }, [session?.username, session?.email]);
 
-  useEffect(()=>{if(!session)return;const unsubscribe=subscribeProductionChanges(()=>refreshMachines());const timer=window.setInterval(refreshMachines,5000);return()=>{unsubscribe();window.clearInterval(timer);};},[session?.username,refreshMachines]);
+  useEffect(()=>{if(!session)return;const unsubscribe=subscribeProductionChanges(()=>refreshMachines());const stopPolling=pollWhileVisible(refreshMachines,5*60_000);return()=>{unsubscribe();stopPolling();};},[session?.username,refreshMachines]);
   return { machines, setMachines, refreshMachines };
 }
 
@@ -6332,8 +6334,8 @@ function MachineDistributionPage({ orders, session, machines, onMachinesChanged,
       }
       void refresh();
     });
-    const timer = window.setInterval(refresh,2000);
-    return () => {active=false;generation++;unsubscribe();window.clearInterval(timer);};
+    const stopPolling = pollWhileVisible(refresh,30_000);
+    return () => {active=false;generation++;unsubscribe();stopPolling();};
   }, []);
 
   const boardMachines = useMemo(() => {
@@ -6735,8 +6737,8 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
     } catch(error){if(active && request===generation)setEmbroideryError(error instanceof Error?error.message:"تعذر تحميل التطريز");}};
     void refresh();
     const unsubscribe=subscribeProductionChanges(({completedOrderId})=>{if(completedOrderId)setEmbroideryOrders(current=>current?.filter(o=>o.id!==completedOrderId)??null);void refresh();});
-    const timer=window.setInterval(refresh,2000);
-    return ()=>{active=false;generation++;unsubscribe();window.clearInterval(timer);};
+    const stopPolling=pollWhileVisible(refresh,30_000);
+    return ()=>{active=false;generation++;unsubscribe();stopPolling();};
   },[queue]);
   const [queueRefresh, setQueueRefresh] = useState(0);
   const productionStage = queue === "worker" ? "embroidery" : queue === "printing" || queue === "sewing" ? queue : undefined;
@@ -6883,8 +6885,8 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       .finally(() => { if (active) setFinishingLoading(false); });
     void refresh();
     const unsubscribe=subscribeProductionChanges(()=>{void refresh();});
-    const timer=window.setInterval(refresh,5000);
-    return () => {active=false;unsubscribe();window.clearInterval(timer);};
+    const stopPolling=pollWhileVisible(refresh,30_000);
+    return () => {active=false;unsubscribe();stopPolling();};
   }, [queue]);
 
   useEffect(() => {
@@ -9509,8 +9511,7 @@ function ZunionApp() {
     setNotificationsOpen(false);
     if (!session) return;
     void refreshNotifications();
-    const timer = window.setInterval(() => void refreshNotifications(), 60_000);
-    return () => window.clearInterval(timer);
+    return pollWhileVisible(refreshNotifications, 3 * 60_000);
   }, [session?.username, session?.email]);
   useEffect(() => {
     if (!notificationsOpen) return;
@@ -9589,9 +9590,13 @@ function ZunionApp() {
       } finally { inFlight = false; if (!cancelled) setSessionReady(true); }
     };
     void refresh();
-    const timer = window.setInterval(refresh, 30000);
-    window.addEventListener("focus", refresh);
-    return () => { cancelled = true; authAbort.current?.abort(); window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+    // The server re-authorizes every API request. This poll only keeps the menu in
+    // step, so it can be slow as long as a 401/403 elsewhere re-checks at once.
+    const stopPolling = pollWhileVisible(refresh, 5 * 60_000);
+    let lastRejection = 0;
+    const rejected = () => { if (Date.now() - lastRejection > 60_000) { lastRejection = Date.now(); void refresh(); } };
+    window.addEventListener(authRejectedEvent, rejected);
+    return () => { cancelled = true; authAbort.current?.abort(); stopPolling(); window.removeEventListener(authRejectedEvent, rejected); };
   }, [session?.username, session?.email]);
 
   useEffect(()=>{

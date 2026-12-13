@@ -1,6 +1,8 @@
 import "dotenv/config";
 
-const databaseUrlValue = (process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? "").trim();
+// ZUNION_DATABASE_URL wins over the Vercel Marketplace variables, so moving
+// providers (or moving back) never touches the integration-managed ones.
+const databaseUrlValue = (process.env.ZUNION_DATABASE_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL || "").trim();
 export const databaseConfigured = Boolean(databaseUrlValue);
 
 const resendApiKey = process.env.RESEND_API_KEY ?? "";

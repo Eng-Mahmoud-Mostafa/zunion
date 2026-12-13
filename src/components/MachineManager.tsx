@@ -1,3 +1,4 @@
+import { pollWhileVisible } from "../lib/polling";
 import {useEffect, useState} from "react";
 import {DraggableDialog} from "./DraggableDialog";
 import {publishProductionChange,subscribeProductionChanges} from "../lib/productionSync";
@@ -11,7 +12,7 @@ export default function MachineManager({canCreate,canEdit}:{canCreate:boolean;ca
   const response=await fetch(url,{credentials:"include",...init,headers:{"Content-Type":"application/json",...init?.headers}});
   const body=await response.json();if(!response.ok)throw Error(body.message||"تعذر حفظ الماكينة");return body as T;
  }
- useEffect(()=>{let alive=true,generation=0;const refresh=async()=>{const version=++generation;try{const data=await request<{machines:Machine[]}>("/api/machines");if(alive&&version===generation)setMachines(data.machines);}catch(e){if(alive)setError((e as Error).message);}finally{if(alive)setLoading(false);}};void refresh();const stop=subscribeProductionChanges(()=>void refresh());const timer=window.setInterval(refresh,5000);return()=>{alive=false;stop();window.clearInterval(timer);};},[]);
+ useEffect(()=>{let alive=true,generation=0;const refresh=async()=>{const version=++generation;try{const data=await request<{machines:Machine[]}>("/api/machines");if(alive&&version===generation)setMachines(data.machines);}catch(e){if(alive)setError((e as Error).message);}finally{if(alive)setLoading(false);}};void refresh();const stop=subscribeProductionChanges(()=>void refresh());const stopPolling=pollWhileVisible(refresh,60_000);return()=>{alive=false;stop();stopPolling();};},[]);
  async function save(value:Draft){
   if(busy||!(value.id?canEdit:canCreate))return;
   setBusy(true);setError("");

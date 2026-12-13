@@ -89,6 +89,9 @@ const WORK_STAGE_CONSTRAINT = "orders_work_stage_check";
 const WORK_STAGE_DEF = "check (work_stage in ('new', 'operation', 'finishing', 'completed', 'cancelled'))";
 const WORK_STAGES = ["new", "operation", "finishing", "completed", "cancelled"];
 
+/** Steps that still failed after retries; a non-zero delta means "do not mark bootstrapped". */
+let failedSteps = 0;
+
 async function guarded(fn: () => Promise<unknown>, log: (msg: string) => void, label: string) {
   // Catalog changes (create or replace function, alter type) can race between
   // concurrently cold-starting serverless instances and abort with
@@ -99,6 +102,7 @@ async function guarded(fn: () => Promise<unknown>, log: (msg: string) => void, l
       return;
     } catch (error) {
       if (attempt === 3) {
+        failedSteps++;
         log(`[schema] ${label} failed: ${error instanceof Error ? error.message : String(error)}`);
       } else {
         await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
@@ -563,6 +567,18 @@ export async function ensureSchema(log: (msg: string) => void = console.log) {
     log("[schema] DATABASE_URL not set; skipping schema bootstrap.");
     return;
   }
+  // Each Vercel deployment bootstraps once; later cold starts cost one query.
+  // Without a deployment id (local/dev) the full idempotent bootstrap always runs.
+  const stamp = process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || "";
+  if (stamp) {
+    try {
+      const marker = await query<{ value: string }>("select value from app_settings where key='schema_bootstrap'");
+      if (marker.rows[0]?.value === stamp) return;
+    } catch {
+      // app_settings does not exist yet: fall through to the full bootstrap.
+    }
+  }
+  const failedBefore = failedSteps;
   try {
     const { rows } = await query<{ t: unknown }>(`select to_regclass('public.users') as t`);
     const hasUsers = rows[0]?.t != null;
@@ -572,21 +588,26 @@ export async function ensureSchema(log: (msg: string) => void = console.log) {
         await query(schemaSql);
         log("[schema] 001_init.sql applied.");
       } catch (error) {
+        failedSteps++;
         log(`[schema] 001_init.sql failed: ${error instanceof Error ? error.message : error}`);
       }
     }
+    // Authentication must not depend on unrelated business-schema migrations.
+    await guarded(() => query(SESSION_REVOCATION_DDL), log, "session revocations");
     await syncSchemaDrift(log);
     await tx(async client=>{
       await client.query("select pg_advisory_xact_lock(hashtext('zunion-order-creator-names-v1'))");
       await client.query(ORDER_CREATOR_DDL);
     });
-    await query(SESSION_REVOCATION_DDL);
     await query(MAINTENANCE_DDL);
     await query(FINANCIAL_PERIOD_DDL);
     await query(PRODUCTION_DDL);
     await query(MACHINE_SLOT_DDL);
     await reconcileMachineAssignments(log, false);
     await reloadPostgrestSchema(log);
+    if (stamp && failedSteps === failedBefore) {
+      await query("insert into app_settings(key,value) values('schema_bootstrap',$1) on conflict(key) do update set value=excluded.value, updated_at=now()", [stamp]);
+    }
   } catch (error) {
     log(`[schema] bootstrap failed: ${error instanceof Error ? error.message : error}`);
   }

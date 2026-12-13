@@ -10,11 +10,9 @@ export function publishProductionChange(completedOrderId?: string) {
 }
 export function subscribeProductionChanges(callback:(change:Change)=>void) {
  const local = (event:Event)=>callback((event as CustomEvent<Change>).detail||{});
- const focus = ()=>callback({});
- const visibility = ()=>{if(document.visibilityState==="visible")callback({});};
  const storage = (event:StorageEvent)=>{if(event.key===storageKey){try{callback(JSON.parse(event.newValue||"{}"));}catch{callback({});}}};
  const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(eventName) : null;
  if(channel)channel.onmessage=event=>callback(event.data||{});
- window.addEventListener(eventName,local);window.addEventListener("focus",focus);window.addEventListener("storage",storage);document.addEventListener("visibilitychange",visibility);
- return ()=>{channel?.close();window.removeEventListener(eventName,local);window.removeEventListener("focus",focus);window.removeEventListener("storage",storage);document.removeEventListener("visibilitychange",visibility);};
+ window.addEventListener(eventName,local);window.addEventListener("storage",storage);
+ return ()=>{channel?.close();window.removeEventListener(eventName,local);window.removeEventListener("storage",storage);};
 }
