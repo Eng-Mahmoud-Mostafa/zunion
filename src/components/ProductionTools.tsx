@@ -58,7 +58,8 @@ export default function ProductionTools({stage,canReorder,onOrderClick,onSaved}:
    dialogClassName="production-panel production-archive-window"
    headClassName="production-archive-head"
    ariaLabel={panelTitle}
-   title={<div className="production-archive-title"><h2>{panelTitle}</h2><button type="button" className="ghost-btn" disabled={busy} onClick={()=>setPanel(null)}>إغلاق</button></div>}
+   title={<div className="production-archive-title"><h2>{panelTitle}</h2></div>}
+   closeDisabled={busy}
    onClose={()=>setPanel(null)}
    showCloseButton={false}
    windowControls
@@ -67,8 +68,8 @@ export default function ProductionTools({stage,canReorder,onOrderClick,onSaved}:
  >
    <div className="production-archive-body">{panelContent}</div>
  </DraggableDialog>}
- {panel==="priority"&&<div className="production-overlay"><section className="production-panel" role="dialog" aria-modal="true" aria-label={panelTitle} dir="rtl"><PopupWindowControls onClose={()=>setPanel(null)} />
-   <div className="settings-card-head"><h2>{panelTitle}</h2><button className="ghost-btn" disabled={busy} onClick={()=>setPanel(null)}>إغلاق</button></div>
+ {panel==="priority"&&<div className="production-overlay"><section className="production-panel" role="dialog" aria-modal="true" aria-label={panelTitle} dir="rtl"><PopupWindowControls onClose={()=>{if(!busy)setPanel(null);}} />
+   <div className="settings-card-head"><h2>{panelTitle}</h2></div>
    {panelContent}
  </section></div>}
  </>;

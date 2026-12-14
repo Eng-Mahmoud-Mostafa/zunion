@@ -86,6 +86,7 @@ import {
   XCircle,
   ZoomIn,
   ZoomOut,
+  Square,
   type LucideIcon,
 } from "lucide-react";
 import { BrandLogo } from "./components/BrandLogo";
@@ -2908,10 +2909,10 @@ function OrderDetailsReadView({ order, canEdit, onEdit, onPrint, onViewImage }: 
             <div className={`odv-preview-window${previewSize === "maximized" ? " maximized" : ""}`} role="dialog" aria-label={`معاينة ${workPreview.title}`} aria-modal="false">
               <div className="odv-preview-toolbar">
                 <strong>أمر الشغل · {workPreview.title}</strong>
-                <div className="odv-preview-controls">
-                  {previewSize === "maximized" ? <button type="button" onClick={() => setPreviewSize("normal")}>استعادة الحجم</button> : <button type="button" onClick={() => setPreviewSize("maximized")}>تكبير</button>}
-                  <button type="button" onClick={() => setPreviewSize("minimized")}>تصغير</button>
-                  <button type="button" onClick={() => setWorkPreview(null)}>إغلاق</button>
+                <div className="odv-preview-controls dd-controls">
+                  <button type="button" className="dd-ctrl" title="تصغير" aria-label="تصغير" onClick={() => setPreviewSize("minimized")}><Minus size={16} /></button>
+                  {previewSize === "maximized" ? <button type="button" className="dd-ctrl" title="استعادة الحجم" aria-label="استعادة الحجم" onClick={() => setPreviewSize("normal")}><Copy size={15} /></button> : <button type="button" className="dd-ctrl" title="تكبير" aria-label="تكبير" onClick={() => setPreviewSize("maximized")}><Square size={15} /></button>}
+                  <button type="button" className="dd-ctrl dd-ctrl-close" title="إغلاق" aria-label="إغلاق" onClick={() => setWorkPreview(null)}><X size={17} /></button>
                 </div>
               </div>
               <div className="odv-preview-stage"><img src={workPreview.src} alt={workPreview.title} /></div>

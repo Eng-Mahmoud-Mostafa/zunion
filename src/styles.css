@@ -2354,8 +2354,6 @@ textarea::placeholder {
 .odv-preview-window.maximized { width: 100%; height: 100%; border-radius: 6px; }
 .odv-preview-toolbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 10px; border-bottom: 1px solid #e5e7eb; }
 .odv-preview-toolbar strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.odv-preview-controls { display: flex; flex-wrap: wrap; gap: 6px; }
-.odv-preview-controls button { border: 1px solid #d1d5db; border-radius: 6px; background: #fff; padding: 6px 10px; font: inherit; cursor: pointer; }
 .odv-preview-stage { flex: 1; min-height: 0; overflow: auto; display: flex; background: #f3f4f6; }
 .odv-preview-stage img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; margin: auto; }
 .odv-preview-window.maximized .odv-preview-stage img { max-width: none; max-height: none; }
@@ -2375,7 +2373,7 @@ textarea::placeholder {
   .odv-qr { order: -1; }
 }
 @media (max-width: 480px){ .odv-info-row { grid-template-columns: 1fr !important; } }
-@media (max-width: 480px){ .odv-preview-layer { padding: 6px; } .odv-preview-window { height: calc(100dvh - 12px); } .odv-preview-toolbar { align-items: flex-start; } .odv-preview-controls { width: 100%; } .odv-preview-controls button { flex: 1; white-space: nowrap; } }
+@media (max-width: 480px){ .odv-preview-layer { padding: 6px; } .odv-preview-window { height: calc(100dvh - 12px); } .odv-preview-toolbar { align-items: flex-start; } }
 
 /* المنتجات management page */
 .products-toolbar { margin-bottom: 12px; }
@@ -8618,7 +8616,7 @@ input[type="number"] {
    dashboard quick-grid cards, pagination, and selection chips
    (.account-buttons). Ordinary text/inputs/dropdowns untouched.
    ================================================================ */
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *),
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *),
 :where(.app) label.file-btn,
 :where(.app) a.cd-action-btn {
   background-color: #ED1525 !important;
@@ -8627,16 +8625,16 @@ input[type="number"] {
   white-space: nowrap;
 }
 
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-role-item) *,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-role-item) *,
 :where(.app) label.file-btn *,
 :where(.app) a.cd-action-btn * {
   color: #FFFFFF !important;
 }
 
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):hover,
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):focus,
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):focus-visible,
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):active,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):hover,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):focus,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):focus-visible,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):active,
 :where(.app) label.file-btn:hover,
 :where(.app) label.file-btn:focus-within,
 :where(.app) a.cd-action-btn:hover,
@@ -8647,14 +8645,14 @@ input[type="number"] {
   color: #FFFFFF !important;
 }
 
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):active {
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):active {
   background-color: #a61114 !important;
   border-color: #a61114 !important;
 }
 
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled,
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled:hover,
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled:active {
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled:hover,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled:active {
   background-color: #ED1525 !important;
   border-color: #ED1525 !important;
   color: #FFFFFF !important;
@@ -8662,12 +8660,12 @@ input[type="number"] {
   cursor: not-allowed !important;
 }
 
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled * {
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled * {
   color: #FFFFFF !important;
 }
 
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card) svg,
-:where(.app) button:not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card) svg *,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card) svg,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card) svg *,
 :where(.app) label.file-btn svg,
 :where(.app) a.cd-action-btn svg {
   color: #FFFFFF !important;
@@ -10735,11 +10733,19 @@ a.cl-pill.red:hover { background: #b80f19; }
 .image-preview-window .image-viewer { flex: 1; min-height: 0; height: 100%; padding: 10px; overflow: hidden; }
 
 /* Standard window buttons for every popup, including legacy dialog layouts. */
-.dd-controls { direction: ltr; flex: 0 0 auto; margin-inline-start: auto; }
-.dd-ctrl { border-radius: 0; background: #d5ecef; color: #162b36; width: 36px; }
-.dd-ctrl:hover { background: #bedde2; }
-.dd-ctrl-close:hover { background: #ed1525; color: #fff; }
-.popup-window-controls { position: relative; z-index: 10; display: flex; width: max-content; align-self: flex-start; margin: 0 0 8px; }
+/* Arabic layout: the buttons sit at the left end of the title bar, close outermost. */
+.dd-controls { direction: rtl; flex: 0 0 auto; margin-right: auto; margin-left: 0; gap: 2px; padding: 3px; border: 1px solid #e5e7eb; border-radius: 999px; background: #f4f6f8; }
+.dd-ctrl { width: 30px; height: 30px; border-radius: 50%; background: transparent; color: #475569; transition: background-color .15s, color .15s; }
+.dd-ctrl:hover { background: #e2e8f0; color: #0f172a; }
+.dd-ctrl-close { background: #fdecee; color: #e30613; }
+.dd-ctrl-close:hover { background: #e30613; color: #fff; }
+.dd-ctrl:focus-visible { outline: 2px solid #e30613; outline-offset: 1px; }
+/* The page-wide button colours (black text) must not repaint the window buttons. */
+.dd-controls .dd-ctrl, .dd-controls .dd-ctrl * { color: #475569 !important; }
+.dd-controls .dd-ctrl:hover, .dd-controls .dd-ctrl:hover * { color: #0f172a !important; }
+.dd-controls .dd-ctrl-close, .dd-controls .dd-ctrl-close * { color: #e30613 !important; }
+.dd-controls .dd-ctrl-close:hover, .dd-controls .dd-ctrl-close:hover * { color: #fff !important; }
+.popup-window-controls { position: relative; z-index: 10; display: flex; width: max-content; align-self: flex-end; margin: 0 auto 8px 0; }
 .popup-window-host[data-window-mode="minimized"] { display: none !important; }
 .popup-overlay-minimized { display: none !important; }
 .popup-window-host[data-window-mode="maximized"] { position: fixed !important; inset: 8px !important; width: calc(100vw - 16px) !important; height: calc(100dvh - 16px) !important; max-width: none !important; max-height: none !important; transform: none !important; margin: 0 !important; overflow: auto !important; border-radius: 8px; z-index: 100001 !important; }
