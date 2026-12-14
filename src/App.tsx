@@ -1,3 +1,4 @@
+import ThemeToggle from "./components/ThemeToggle";
 import { StitchCount } from "./components/StitchCount";
 import { buildOrderPrintHtml, buildFinishingLabelHtml } from "./lib/orderPrint";
 import { PopupWindowControls } from "./components/PopupWindowControls";
@@ -10369,6 +10370,7 @@ function ZunionApp() {
               </button>)}</div> : <p className="notification-empty">لا توجد إشعارات</p>}
             </section>}
           </div>
+          <ThemeToggle />
           <div className="topbar-brand" dir="ltr">zunion system control</div>
         </header>
         <section className="page">
