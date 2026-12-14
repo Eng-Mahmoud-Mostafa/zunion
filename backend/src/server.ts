@@ -2554,15 +2554,12 @@ app.delete("/api/customers/:id", requireAuth, requireAppPermission("customers.de
   try {
     const old = await query("select * from customers where id=$1", [id]);
     if (!old.rows[0]) return res.status(404).json({ message: "Customer not found" });
-    const orders = await query("select id, order_number from orders where customer_id=$1", [id]);
-    if (orders.rows.length > 0) {
-      return res.status(409).json({ message: "لا يمكن حذف هذا العميل لوجود طلبات مرتبطة به" });
-    }
-    // Money records are erased only after Master answers the second "are you sure?" (?erase=1).
+    // Orders and money records go only after Master answers the second "are you sure?" (?erase=1).
     const erase = req.query.erase === "1";
     const outcome = await tx(async client => {
       await lockFinancialPosting((sql,params=[])=>client.query(sql,params));
       await client.query('select id from customers where id=$1 for update',[id]);
+      const orders = (await client.query("select id, completed_at is not null or coalesce(draft,false) as idle, to_char(created_at at time zone 'Africa/Cairo','YYYY-MM-DD') as finance_date from orders where customer_id=$1 for update",[id])).rows;
       // An accounting period with nothing in it is not a money record.
       const found = (await client.query(`select
         (select count(*) from customer_account_transactions where customer_id=$1)::int as movements,
@@ -2571,22 +2568,40 @@ app.delete("/api/customers/:id", requireAuth, requireAppPermission("customers.de
         (exists(select 1 from customer_account_periods where customer_id=$1 and (opening_balance<>0 or coalesce(closing_balance,0)<>0))
           or exists(select 1 from customer_accounts where customer_id=$1 and opening_balance<>0)
           or exists(select 1 from customers where id=$1 and old_balance<>0)) as balances`,[id])).rows[0];
-      const recorded = Number(found.movements) > 0 || Boolean(found.balances);
-      if (recorded && !erase) return { confirm: { movements: Number(found.movements), debit: Number(found.debit), credit: Number(found.credit) } };
+      const recorded = orders.length > 0 || Number(found.movements) > 0 || Boolean(found.balances);
+      if (recorded && !erase) return { confirm: { orders: orders.length, working: orders.filter(order => !order.idle).length, movements: Number(found.movements), debit: Number(found.debit), credit: Number(found.credit) } };
       if (recorded && req.user!.role !== "Master") return { forbidden: true };
+      // A closed financial day stays closed, and orders tied to the other finance system stay.
+      const run = (sql: string, params: unknown[] = []) => client.query(sql, params);
+      for (const date of new Set(orders.map(order => order.finance_date).filter(Boolean))) await assertFinancialDateOpen(run, date);
+      if (config.supabaseUrl && config.supabaseServiceKey) {
+        for (const order of orders) {
+          const linked = await supabaseRest<Array<{id:string}>>(`transactions?select=id&backend_order_id=eq.${encodeURIComponent(order.id)}&limit=1`);
+          if (linked.length) throw Object.assign(new Error('لا يمكن حذف العميل: له أوردر مرتبط بحركة مالية'), { status: 409 });
+        }
+      }
       // A copy of everything removed goes into the audit log.
       const snapshot: Record<string, unknown> = {};
       for (const table of ["customer_account_transactions", "customer_account_periods", "customer_accounts"]) {
         snapshot[table] = (await client.query(`delete from ${table} where customer_id=$1 returning *`, [id])).rows;
       }
+      const orderIds = orders.map(order => order.id);
+      if (orderIds.length) {
+        snapshot.order_items = (await client.query('select * from order_items where order_id = any($1::uuid[])', [orderIds])).rows;
+        for (const table of ["production_stage_completions", "machine_assignments"]) {
+          snapshot[table] = (await client.query(`delete from ${table} where order_id = any($1::uuid[]) returning *`, [orderIds])).rows;
+        }
+        snapshot.orders = (await client.query('delete from orders where id = any($1::uuid[]) returning *', [orderIds])).rows;
+      }
       await client.query('delete from customers where id=$1',[id]);
       return { recorded, snapshot };
     });
-    if (outcome.confirm) return res.status(409).json({ code: "CONFIRM_ERASE", ...outcome.confirm, message: "لهذا العميل حركات مالية أو أرصدة مسجلة" });
-    if (outcome.forbidden) return res.status(403).json({ message: "حذف عميل له حسابات مسجلة متاح للمدير (Master) فقط" });
+    if (outcome.confirm) return res.status(409).json({ code: "CONFIRM_ERASE", ...outcome.confirm, message: "لهذا العميل أوردرات أو حسابات مسجلة" });
+    if (outcome.forbidden) return res.status(403).json({ message: "حذف عميل له أوردرات أو حسابات متاح للمدير (Master) فقط" });
     await audit(req.user!, outcome.recorded ? "CUSTOMER_ERASED" : "CUSTOMER_DELETED", "customers", id, outcome.recorded ? { customer: old.rows[0], ...outcome.snapshot } : old.rows[0]);
     res.json({ ok: true });
   } catch (error) {
+    if ((error as {status?:number}).status === 409) return res.status(409).json({ message: (error as Error).message });
     return res.status(500).json({ message: "تعذر حذف العميل", details: error instanceof Error ? error.message : String(error) });
   }
 });

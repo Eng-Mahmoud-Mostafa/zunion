@@ -28,7 +28,7 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [doomed, setDoomed] = useState<ManagedCustomer | null>(null);
-  const [money, setMoney] = useState<{ movements: number; debit: number; credit: number } | null>(null);
+  const [money, setMoney] = useState<{ orders: number; working: number; movements: number; debit: number; credit: number } | null>(null);
 
   const needle = (search || query).trim().toLowerCase();
   const rows = customers
@@ -85,9 +85,9 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
     try {
       const response = await fetch(`/api/customers/${encodeURIComponent(doomed.id)}${erase ? "?erase=1" : ""}`, { method: "DELETE", credentials: "include" });
       if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { message?: string; code?: string; movements?: number; debit?: number; credit?: number };
+        const body = (await response.json().catch(() => ({}))) as { message?: string; code?: string; orders?: number; working?: number; movements?: number; debit?: number; credit?: number };
         if (body.code === "CONFIRM_ERASE") {
-          setMoney({ movements: body.movements ?? 0, debit: body.debit ?? 0, credit: body.credit ?? 0 });
+          setMoney({ orders: body.orders ?? 0, working: body.working ?? 0, movements: body.movements ?? 0, debit: body.debit ?? 0, credit: body.credit ?? 0 });
           return;
         }
         throw new Error(body.message || "تعذر حذف العميل");
@@ -140,7 +140,7 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
           <div className="settings-form-grid">
             {error && <p className="settings-alert error" role="alert">{error}</p>}
             {money ? (
-              <p role="alert"><strong>هل أنت متأكد؟</strong> العميل <strong>{doomed.client_name || doomed.client_code || "بدون اسم"}</strong> له {money.movements} حركة (مدين {money.debit} / دائن {money.credit}) وأرصدة مسجلة. سيتم مسحها كلها نهائياً وقد تتغير إجماليات الحسابات.</p>
+              <p role="alert"><strong>هل أنت متأكد؟</strong> العميل <strong>{doomed.client_name || doomed.client_code || "بدون اسم"}</strong> له {money.orders} أوردر (منها {money.working} لسه شغالين) و{money.movements} حركة (مدين {money.debit} / دائن {money.credit}). سيتم مسح العميل وأوردراته وحساباته نهائياً وقد تتغير إجماليات الحسابات.</p>
             ) : (
               <p>هل تريد حذف العميل <strong>{doomed.client_name || doomed.client_code || "بدون اسم"}</strong> نهائياً؟ لا يمكن التراجع عن الحذف.</p>
             )}
