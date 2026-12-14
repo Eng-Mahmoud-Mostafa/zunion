@@ -2,7 +2,7 @@
 // Switched off unless WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID are set.
 import { query } from "./db.js";
 
-export type WhatsAppKind = "created" | "operation" | "finishing";
+export type WhatsAppKind = "created";
 type Order = Record<string, any>;
 
 export const WHATSAPP_DDL = `create table if not exists whatsapp_messages (
@@ -38,14 +38,14 @@ export function whatsappNumber(value: unknown): string | null {
   return international && !international[1].startsWith("20") ? international[1] : null;
 }
 
-/** Which messages this change calls for. A draft is silent until it is published. */
+/**
+ * One message per order, when it is created; its link shows whether the order is
+ * finished. A draft is silent until published, and a ساده (ready-made) sale is
+ * handed over at once, so it gets none.
+ */
 export function whatsappKinds(previous: Order | null, current: Order): WhatsAppKind[] {
-  if (current.draft) return [];
-  const isNew = !previous || Boolean(previous.draft);
-  const kinds: WhatsAppKind[] = isNew ? ["created"] : [];
-  const stage = current.work_stage;
-  if ((stage === "operation" || stage === "finishing") && (isNew || previous?.work_stage !== stage)) kinds.push(stage);
-  return kinds;
+  if (current.draft || current.type === "ساده") return [];
+  return !previous || previous.draft ? ["created"] : [];
 }
 
 // Template parameters may not be empty or contain line breaks, tabs or long runs of spaces.
@@ -58,9 +58,13 @@ function deliveryDate(value: unknown) {
   return match ? `${Number(match[3])}/${Number(match[2])}/${match[1]}` : "يحدد لاحقاً";
 }
 
+// Opens the public status page with this order already looked up.
+const trackingLink = (orderNumber: unknown) =>
+  `${(process.env.PUBLIC_APP_URL?.trim() || "https://zunion.vercel.app").replace(/\/+$/, "")}/track?order=${encodeURIComponent(String(orderNumber ?? ""))}`;
+
 export function templateMessage(kind: WhatsAppKind, order: Order, to: string) {
   const values = [parameter(order.customer_name_snapshot, "عميلنا"), parameter(order.order_number, "-")];
-  if (kind === "created") values.push(deliveryDate(order.delivery_date));
+  values.push(deliveryDate(order.delivery_date), trackingLink(order.order_number));
   return {
     messaging_product: "whatsapp",
     to,

@@ -21,15 +21,15 @@ Object.assign(process.env,{WHATSAPP_ACCESS_TOKEN:'test-token',WHATSAPP_PHONE_NUM
 
 await w.sendOrderWhatsApp(null,o);
 assert.equal(calls[0].url,'https://graph.facebook.com/v24.0/123/messages');assert.equal(calls[0].auth,'Bearer test-token');assert.equal(calls[0].body.to,'201012345678');
-assert.deepEqual(calls[0].body.template.components[0].parameters.map(p=>p.text),['أحمد علي','00100','20/12/2026']);
+assert.deepEqual(calls[0].body.template.components[0].parameters.map(p=>p.text),['أحمد علي','00100','20/12/2026','https://zunion.vercel.app/track?order=00100']);
 assert.deepEqual(sent(),['created']);
-const operation={...o,work_stage:'operation'};await w.sendOrderWhatsApp(o,operation);assert.equal(calls[0].body.template.components[0].parameters.length,2);assert.deepEqual(sent(),['operation']);
-await w.sendOrderWhatsApp(operation,operation);await w.sendOrderWhatsApp(o,operation);assert.deepEqual(sent(),[],'no repeats');
-await w.sendOrderWhatsApp(operation,{...o,work_stage:'finishing'});await w.sendOrderWhatsApp(operation,{...o,work_stage:'completed'});assert.deepEqual(sent(),['finishing']);
-console.log('PASS each stage once');
+for(const [from,to] of [['new','operation'],['operation','finishing'],['finishing','completed']]) await w.sendOrderWhatsApp({...o,work_stage:from},{...o,work_stage:to,status:to==='completed'?'READY':undefined});
+assert.deepEqual(sent(),[],'only the created message is ever sent');
+await w.sendOrderWhatsApp(null,await order({type:'ساده',work_stage:'completed',status:'DELIVERED'}));assert.deepEqual(sent(),[],'a ready-made sale stays silent');
+console.log('PASS one message per order');
 
 const draft=await order({draft:true,work_stage:'new'});await w.sendOrderWhatsApp(null,draft);assert.deepEqual(sent(),[]);
-await w.sendOrderWhatsApp(draft,{...draft,draft:false,work_stage:'operation'});assert.deepEqual(sent(),['created','operation']);
+await w.sendOrderWhatsApp(draft,{...draft,draft:false,work_stage:'operation'});assert.deepEqual(sent(),['created']);
 const old=await order({work_stage:'operation'});await w.sendOrderWhatsApp(old,{...old,details:'edit'});assert.deepEqual(sent(),[],'editing an older order stays silent');
 await w.sendOrderWhatsApp(null,await order({phone_snapshot:'123'}));assert.deepEqual(sent(),[]);
 console.log('PASS drafts, edits and unusable numbers');

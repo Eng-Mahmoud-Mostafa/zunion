@@ -1945,14 +1945,24 @@ app.get("/api/orders/:id/tracking-link", requireAuth, requireAppPermission("orde
 // or not" for an order number or a customer number.
 const trackingRate = new Map<string, number[]>();
 const trackingHeaders = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
-app.get("/api/track", (_req, res) => { res.set(trackingHeaders).type("html").send(trackingPage()); });
+const trackingTooMany = (req: express.Request) =>
+  rateLimited(String(req.headers["x-forwarded-for"] ?? req.ip ?? "").split(",")[0].trim(), trackingRate, 40);
+const trackingBusy = () => trackingPage(undefined, [], "محاولات كثيرة، حاول مرة أخرى بعد قليل");
+// The WhatsApp message links here with ?order=, so the customer sees the status at once.
+app.get("/api/track", async (req, res) => {
+  res.set(trackingHeaders).type("html");
+  const term = searchTerm(typeof req.query.order === "string" ? req.query.order : "");
+  if (!term) return res.send(trackingPage());
+  if (trackingTooMany(req)) return res.status(429).send(trackingBusy());
+  const search = { kind: "order" as const, term };
+  res.send(trackingPage(search, await findTrackedOrders(query, search)));
+});
 // Per-order links sent earlier lead to the shared page.
 app.get("/api/track/:old", (_req, res) => res.redirect(302, "/track"));
 app.post("/api/track", express.urlencoded({ extended: false, limit: "2kb" }), async (req, res) => {
   res.set(trackingHeaders);
   // Slows down anyone trying numbers one after another.
-  const client = String(req.headers["x-forwarded-for"] ?? req.ip ?? "").split(",")[0].trim();
-  if (rateLimited(client, trackingRate, 40)) return res.status(429).type("html").send(trackingPage(undefined, [], "محاولات كثيرة، حاول مرة أخرى بعد قليل"));
+  if (trackingTooMany(req)) return res.status(429).type("html").send(trackingBusy());
   const kind = req.body?.order !== undefined ? "order" as const : "customer" as const;
   const search = { kind, term: searchTerm(req.body?.[kind]) };
   res.type("html").send(trackingPage(search, await findTrackedOrders(query, search)));
