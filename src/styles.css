@@ -10757,3 +10757,21 @@ a.cl-pill.red:hover { background: #b80f19; }
 /* Order details: the customer tracking actions sit with edit and print. */
 .odv-actions { flex-wrap: wrap; }
 .odv-actions a.primary-btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+
+/* اوردر جديد: type and delivery, then the client, the product, and the amounts. */
+.nf-card-order .nf-row-four { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.nf-card-order .nf-row-four .nf-field-materials-inrow { grid-column: auto; }
+.nf-card-order .nf-row-four .nf-materials-line { flex-direction: column; align-items: flex-start; gap: 4px; }
+.nf-card-order .nf-row-four .nf-radio-group { flex-direction: column; align-items: flex-start; gap: 4px; }
+.nf-card-order .nf-row-four .nf-radio { display: inline-flex; width: auto; height: auto; flex-direction: row; align-items: center; gap: 6px; }
+@media (max-width: 640px) {
+  .nf-card-order .nf-row-four { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+.nf-card-order .nf-card-head { flex-wrap: wrap; align-items: flex-start; }
+.nf-head-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; flex: 0 1 340px; margin-inline-start: auto; }
+@media (min-width: 641px) {
+  .nf-card-order .nf-row-order { grid-template-columns: 1.25fr 1.15fr 1fr 1fr 0.85fr; }
+}
+@media (max-width: 640px) {
+  .nf-head-fields { flex-basis: 100%; }
+}

@@ -5324,6 +5324,19 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
               <div>
                 <h3>{isEdit ? `تفاصيل الطلب #${form.order_number}` : startAsDraft && initial ? `استكمال الأوردر #${form.order_number}` : "أوردر جديد"}</h3>
               </div>
+              <div className="nf-head-fields">
+              <label className={`nf-field${errors.order_type ? " nf-field-invalid" : ""}`}>
+                <span>نوع الاوردر <em className="nf-required">*</em></span>
+                <select aria-required="true" aria-invalid={Boolean(errors.order_type)} value={form.order_type} onChange={(event) => set("order_type", event.target.value)} disabled={readOnly}>
+                  <option value="">اختر نوع الأوردر</option>
+                  <option value="تطريز">تطريز</option>
+                  <option value="خياطه">خياطه</option>
+                  <option value="طباعه">طباعه</option>
+                </select>
+                <ErrorText message={errors.order_type} />
+              </label>
+              <RedDatePicker required className={`nf-field nf-field-delivery${errors.delivery_date ? " nf-field-invalid" : ""}`} label="تاريخ التسليم" value={form.delivery_date} onChange={(value) => set("delivery_date", value)} error={errors.delivery_date} disabled={readOnly} />
+              </div>
             </header>
             <div className="nf-row nf-row-order">
               <label className="nf-field">
@@ -5405,20 +5418,9 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
                 <span>كود العميل</span>
                 <input value={form.client_code || nextCustomerCode(customers, form.source_person || "")} readOnly />
               </label>
-              <RedDatePicker required className={`nf-field nf-field-delivery${errors.delivery_date ? " nf-field-invalid" : ""}`} label="تاريخ التسليم" value={form.delivery_date} onChange={(value) => set("delivery_date", value)} error={errors.delivery_date} disabled={readOnly} />
             </div>
 
-            <div className="nf-row nf-row-products">
-              <label className={`nf-field${errors.order_type ? " nf-field-invalid" : ""}`}>
-                <span>نوع الاوردر <em className="nf-required">*</em></span>
-                <select aria-required="true" aria-invalid={Boolean(errors.order_type)} value={form.order_type} onChange={(event) => set("order_type", event.target.value)} disabled={readOnly}>
-                  <option value="">اختر نوع الأوردر</option>
-                  <option value="تطريز">تطريز</option>
-                  <option value="خياطه">خياطه</option>
-                  <option value="طباعه">طباعه</option>
-                </select>
-                <ErrorText message={errors.order_type} />
-              </label>
+            <div className="nf-row nf-row-products nf-row-four">
               <label className={`nf-field${errors.productId ? " nf-field-invalid" : ""}`}>
                 <span>نوع المنتج</span>
                 <div className="nf-product-combobox" ref={productBoxRef}>
@@ -5456,6 +5458,29 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
                 <span>اسم اللوجو</span>
                 <input value={form.logoName ?? ""} maxLength={200} onChange={(event) => set("logoName", event.target.value)} placeholder="اختياري" disabled={readOnly} />
               </label>
+              {!isEdit && (
+                <div className={`nf-field nf-field-materials-inrow${errors.materialsStatus ? " nf-field-invalid" : ""}`}>
+                  <div className="nf-materials-line">
+                    <span className="nf-materials-label">الخامات<em className="nf-required">*</em></span>
+                    <div className="nf-radio-group">
+                      <label className="nf-radio">
+                        <input type="radio" name="materialsStatus" value="available" checked={normalizeMaterialsStatus(form.materialsStatus) === "available"} onChange={() => set("materialsStatus", "available")} disabled={readOnly} />
+                        <span className="nf-radio-mark" aria-hidden="true" />
+                        <span>موجود</span>
+                      </label>
+                      <label className="nf-radio">
+                        <input type="radio" name="materialsStatus" value="unavailable" checked={normalizeMaterialsStatus(form.materialsStatus) === "unavailable"} onChange={() => set("materialsStatus", "unavailable")} disabled={readOnly} />
+                        <span className="nf-radio-mark" aria-hidden="true" />
+                        <span>غير موجود</span>
+                      </label>
+                    </div>
+                  </div>
+                  <ErrorText message={errors.materialsStatus} />
+                </div>
+              )}
+            </div>
+
+            <div className="nf-row nf-row-products nf-row-four">
               <label className={`nf-field${errors.quantity ? " nf-field-invalid" : ""}`}>
                 <span>العدد<em className="nf-required">*</em></span>
                 <input type="number" min={1} value={form.quantity || ""} onChange={(event) => set("quantity", Number(event.target.value))} disabled={readOnly} />
@@ -5469,24 +5494,6 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
                     <ErrorText message={errors.price} />
                   </label>
                   <ReadonlyText className="nf-field" label="الإجمالي" value={(form.quantity || form.price) ? formatNumber(computed.total) : ""} />
-                  <div className={`nf-field nf-field-materials-inrow${errors.materialsStatus ? " nf-field-invalid" : ""}`}>
-                    <div className="nf-materials-line">
-                      <span className="nf-materials-label">الخامات<em className="nf-required">*</em></span>
-                      <div className="nf-radio-group">
-                        <label className="nf-radio">
-                          <input type="radio" name="materialsStatus" value="available" checked={normalizeMaterialsStatus(form.materialsStatus) === "available"} onChange={() => set("materialsStatus", "available")} disabled={readOnly} />
-                          <span className="nf-radio-mark" aria-hidden="true" />
-                          <span>موجود</span>
-                        </label>
-                        <label className="nf-radio">
-                          <input type="radio" name="materialsStatus" value="unavailable" checked={normalizeMaterialsStatus(form.materialsStatus) === "unavailable"} onChange={() => set("materialsStatus", "unavailable")} disabled={readOnly} />
-                          <span className="nf-radio-mark" aria-hidden="true" />
-                          <span>غير موجود</span>
-                        </label>
-                      </div>
-                    </div>
-                    <ErrorText message={errors.materialsStatus} />
-                  </div>
                 </>
               )}
             </div>
