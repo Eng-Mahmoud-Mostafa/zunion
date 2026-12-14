@@ -28,6 +28,7 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [doomed, setDoomed] = useState<ManagedCustomer | null>(null);
+  const [money, setMoney] = useState<{ movements: number; debit: number; credit: number } | null>(null);
 
   const needle = (search || query).trim().toLowerCase();
   const rows = customers
@@ -77,14 +78,18 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
   }
 
   // The server refuses to delete a customer that has orders or account records.
-  async function remove() {
+  async function remove(erase = false) {
     if (!doomed || busy) return;
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(`/api/customers/${encodeURIComponent(doomed.id)}`, { method: "DELETE", credentials: "include" });
+      const response = await fetch(`/api/customers/${encodeURIComponent(doomed.id)}${erase ? "?erase=1" : ""}`, { method: "DELETE", credentials: "include" });
       if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        const body = (await response.json().catch(() => ({}))) as { message?: string; code?: string; movements?: number; debit?: number; credit?: number };
+        if (body.code === "CONFIRM_ERASE") {
+          setMoney({ movements: body.movements ?? 0, debit: body.debit ?? 0, credit: body.credit ?? 0 });
+          return;
+        }
         throw new Error(body.message || "تعذر حذف العميل");
       }
       await onSaved();
@@ -123,7 +128,7 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
                 <td dir="ltr">{customer.phone || "-"}</td>
                 <td>{customer.source_person || "-"}</td>
                 <td>{customer.address || "-"}</td>
-                <td><div className="settings-inline"><button type="button" className="ghost-btn compact" onClick={() => open(customer)}>تعديل</button><button type="button" className="ghost-btn compact" onClick={() => { setError(""); setDoomed(customer); }}>حذف</button></div></td>
+                <td><div className="settings-inline"><button type="button" className="ghost-btn compact" onClick={() => open(customer)}>تعديل</button><button type="button" className="ghost-btn compact" onClick={() => { setError(""); setMoney(null); setDoomed(customer); }}>حذف</button></div></td>
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={6}>لا يوجد عملاء</td></tr>}
@@ -134,9 +139,13 @@ export default function CustomerManager({ customers, parties, nextCode, onSaved,
         <DraggableDialog dialogClassName="ws-modal ws-management-modal" headClassName="ws-modal-head" title={<h2>حذف عميل</h2>} ariaLabel="حذف عميل" onClose={() => { if (!busy) setDoomed(null); }} closeDisabled={busy}>
           <div className="settings-form-grid">
             {error && <p className="settings-alert error" role="alert">{error}</p>}
-            <p>هل تريد حذف العميل <strong>{doomed.client_name || doomed.client_code || "بدون اسم"}</strong> نهائياً؟ لا يمكن التراجع عن الحذف.</p>
+            {money ? (
+              <p role="alert"><strong>هل أنت متأكد؟</strong> العميل <strong>{doomed.client_name || doomed.client_code || "بدون اسم"}</strong> له {money.movements} حركة (مدين {money.debit} / دائن {money.credit}) وأرصدة مسجلة. سيتم مسحها كلها نهائياً وقد تتغير إجماليات الحسابات.</p>
+            ) : (
+              <p>هل تريد حذف العميل <strong>{doomed.client_name || doomed.client_code || "بدون اسم"}</strong> نهائياً؟ لا يمكن التراجع عن الحذف.</p>
+            )}
             <div className="settings-inline">
-              <button type="button" className="primary-btn" disabled={busy} onClick={() => void remove()}>{busy ? "جارٍ الحذف..." : "حذف"}</button>
+              <button type="button" className="primary-btn" disabled={busy} onClick={() => void remove(Boolean(money))}>{busy ? "جارٍ الحذف..." : money ? "نعم متأكد، احذف" : "حذف"}</button>
               <button type="button" className="ghost-btn" disabled={busy} onClick={() => setDoomed(null)}>إلغاء</button>
             </div>
           </div>
