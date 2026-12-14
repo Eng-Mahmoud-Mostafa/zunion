@@ -4910,6 +4910,9 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     set("items", form.items.map((item) => item.id === id ? { ...item, ...patch } : item));
   }
 
+  // ساده is sold ready-made: client, count and price are all it needs.
+  const readyMade = form.order_type === "ساده";
+
   function buildValidatedOrder(forceOperation: boolean): Order | null {
     const nextErrors: Record<string, string> = {};
     const normalizedOperationItems = operationItems.map((item) => ({ ...item, method: item.method.trim() }));
@@ -4919,10 +4922,14 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     if (!form.order_type.trim()) nextErrors.order_type = "نوع الأوردر مطلوب";
     if (Number(form.quantity || 0) < 1) nextErrors.quantity = "العدد يجب أن يكون 1 على الأقل";
     if (Number(form.price || 0) < 0) nextErrors.price = "السعر لا يمكن أن يكون بالسالب";
-    if (!normalizeMaterialsStatus(form.materialsStatus)) nextErrors.materialsStatus = "يجب تحديد حالة الخامات";
-    if (!form.delivery_date) nextErrors.delivery_date = "تاريخ التسليم مطلوب";
-    if (methods.length === 0) nextErrors.operationMethods = "يجب إضافة طريقة تشغيل واحدة على الأقل";
-    if (!operationItems[0]?.workOrderImage) nextErrors.workOrderImage = "أمر الشغل مطلوب";
+    if (readyMade) {
+      if (!(Number(form.price || 0) > 0)) nextErrors.price = "السعر مطلوب";
+    } else {
+      if (!normalizeMaterialsStatus(form.materialsStatus)) nextErrors.materialsStatus = "يجب تحديد حالة الخامات";
+      if (!form.delivery_date) nextErrors.delivery_date = "تاريخ التسليم مطلوب";
+      if (methods.length === 0) nextErrors.operationMethods = "يجب إضافة طريقة تشغيل واحدة على الأقل";
+      if (!operationItems[0]?.workOrderImage) nextErrors.workOrderImage = "أمر الشغل مطلوب";
+    }
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
       scrollToFirstInvalid();
@@ -4948,6 +4955,15 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
       finishing_status: initial ? form.finishing_status : "not_started",
       created_at: computed.created_at || now,
       updated_at: now,
+      ...(readyMade ? {
+        delivery_date: form.delivery_date || new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }),
+        workStage: "completed" as const,
+        workflow_stage: "تم التسليم" as const,
+        order_status: "تم التسليم" as const,
+        materialsStatus: "available" as const,
+        operationMethods: [],
+        operationItems: [],
+      } : {}),
     });
   }
 
@@ -4981,7 +4997,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
     event.preventDefault();
     if (saving) return;
     if (draftSaveRef.current && !await draftSaveRef.current) return;
-    const order = buildValidatedOrder(true);
+    const order = buildValidatedOrder(!readyMade);
     if (!order) return;
     setSaving(true);
     setSaveError("");
@@ -5231,10 +5247,10 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
   }
   const canSubmit = Boolean(
     form.client_name.trim() &&
-    form.delivery_date &&
     Number(form.quantity || 0) >= 1 &&
-    normalizeMaterialsStatus(form.materialsStatus) &&
-    operationItems[0]?.workOrderImage,
+    (readyMade
+      ? Number(form.price || 0) > 0
+      : form.delivery_date && normalizeMaterialsStatus(form.materialsStatus) && operationItems[0]?.workOrderImage),
   );
 
   function renderOperationCard(item: OperationItem, index: number) {
@@ -5332,10 +5348,11 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
                   <option value="تطريز">تطريز</option>
                   <option value="خياطه">خياطه</option>
                   <option value="طباعه">طباعه</option>
+                  <option value="ساده">ساده</option>
                 </select>
                 <ErrorText message={errors.order_type} />
               </label>
-              <RedDatePicker required className={`nf-field nf-field-delivery${errors.delivery_date ? " nf-field-invalid" : ""}`} label="تاريخ التسليم" value={form.delivery_date} onChange={(value) => set("delivery_date", value)} error={errors.delivery_date} disabled={readOnly} />
+              {!readyMade && <RedDatePicker required className={`nf-field nf-field-delivery${errors.delivery_date ? " nf-field-invalid" : ""}`} label="تاريخ التسليم" value={form.delivery_date} onChange={(value) => set("delivery_date", value)} error={errors.delivery_date} disabled={readOnly} />}
               </div>
             </header>
             <div className="nf-row nf-row-order">
@@ -5458,7 +5475,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
                 <span>اسم اللوجو</span>
                 <input value={form.logoName ?? ""} maxLength={200} onChange={(event) => set("logoName", event.target.value)} placeholder="اختياري" disabled={readOnly} />
               </label>
-              {!isEdit && (
+              {!isEdit && !readyMade && (
                 <div className={`nf-field nf-field-materials-inrow${errors.materialsStatus ? " nf-field-invalid" : ""}`}>
                   <div className="nf-materials-line">
                     <span className="nf-materials-label">الخامات<em className="nf-required">*</em></span>
@@ -5514,10 +5531,10 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
             </label>
           </section>
 
-          {operationItems[0] && renderOperationCard(operationItems[0], 0)}
+          {!readyMade && operationItems[0] && renderOperationCard(operationItems[0], 0)}
         </div>
         <div className="nf-col nf-col-left">
-          {operationItems.slice(1).map((item, index) => renderOperationCard(item, index + 1))}
+          {!readyMade && operationItems.slice(1).map((item, index) => renderOperationCard(item, index + 1))}
         </div>
       </div>
 
@@ -5565,7 +5582,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
         ) : onSaveDraft || onSendToProduction ? (
           <>
             {onSaveDraft && <button type="button" className="primary-btn nf-btn nf-btn-draft" onClick={saveDraftTemp} disabled={saving}><FilePlus size={16} /> حفظ مؤقت</button>}
-            <button type="button" className="primary-btn nf-btn nf-btn-to-op" onClick={handleSendToProduction} disabled={saving}><Truck size={16} /> اذهب للتشغيل</button>
+            <button type="button" className="primary-btn nf-btn nf-btn-to-op" onClick={handleSendToProduction} disabled={saving}>{readyMade ? <><Archive size={16} /> اتمام الاوردر</> : <><Truck size={16} /> اذهب للتشغيل</>}</button>
             {onPrint && <button type="button" className="primary-btn nf-btn nf-btn-print" onClick={() => onPrint(computed)}><Printer size={16} /> طباعة</button>}
           </>
         ) : (
@@ -9188,7 +9205,7 @@ function ProductsListPage({ products, setProducts, session }: { products: Produc
   );
 }
 
-const archiveTypeOptions = ["تطريز", "طباعه", "خياطه"];
+const archiveTypeOptions = ["تطريز", "طباعه", "خياطه", "ساده"];
 
 type ArchiveFilters = {
   orderNumber: string;
@@ -10043,9 +10060,10 @@ function ZunionApp() {
       const prev = current.find((o) => o.id === saved.id);
       return prev ? current.map((o) => o.id === saved.id ? saved : o) : [saved, ...current];
     });
-    addAudit(session, "ORDER_SENT_TO_OPERATION", "orders", saved.id, previous, saved);
-    setWorkerGoOrderId(saved.id);
-    setSentNotice("تم حفظ الأوردر وإرساله للتشغيل بنجاح");
+    const readyMade = order.order_type === "ساده";
+    addAudit(session, readyMade ? "ORDER_CREATED" : "ORDER_SENT_TO_OPERATION", "orders", saved.id, previous, saved);
+    if (!readyMade) setWorkerGoOrderId(saved.id);
+    setSentNotice(readyMade ? "تم حفظ الأوردر الساده في الأرشيف وحساب العميل" : "تم حفظ الأوردر وإرساله للتشغيل بنجاح");
     navigateAfterOrderSubmission("new");
     return saved;
   }

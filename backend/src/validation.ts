@@ -19,6 +19,8 @@ export const orderStatuses = [
   "CANCELLED",
 ] as const;
 
+/** Ready-made goods sold as they are: nothing to produce, finish or deliver later. */
+export const READY_MADE_TYPE = "ساده";
 export const workStages = ["new", "operation", "finishing", "completed", "cancelled"] as const;
 export const paymentMethods = ["cash", "bank_transfer", "instapay", "wallet", "deferred", "other"] as const;
 export const materialsStatuses = ["available", "unavailable"] as const;
@@ -110,11 +112,21 @@ export const orderSchema = z.object({
   if (order.quantity < 1) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: "العدد يجب أن يكون 1 على الأقل" });
   }
-  if (!order.materialsStatus) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["materialsStatus"], message: "يجب تحديد حالة الخامات" });
-  }
-  if (!order.operationMethods.length || order.operationMethods.some((m) => !m.trim())) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["operationMethods"], message: "يجب إضافة طريقة تشغيل واحدة على الأقل" });
+  if (order.type.trim() === READY_MADE_TYPE) {
+    // It goes straight to the archive, and its price is what the client account shows.
+    if (!(order.price > 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["price"], message: "السعر مطلوب" });
+    }
+    order.status = "DELIVERED";
+    order.workStage = "completed";
+    order.delivery_date ||= new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+  } else {
+    if (!order.materialsStatus) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["materialsStatus"], message: "يجب تحديد حالة الخامات" });
+    }
+    if (!order.operationMethods.length || order.operationMethods.some((m) => !m.trim())) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["operationMethods"], message: "يجب إضافة طريقة تشغيل واحدة على الأقل" });
+    }
   }
   const total = order.quantity * order.price;
   if (order.paid > total) {
