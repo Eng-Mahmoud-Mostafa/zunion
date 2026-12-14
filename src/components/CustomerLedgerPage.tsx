@@ -1,4 +1,5 @@
 import { PopupWindowControls } from "./PopupWindowControls";
+import LedgerEntryEditor, { isEditableEntry } from "./LedgerEntryEditor";
 import { FinancialSummary, OrderReference } from "./FinanceReferenceDashboard";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Loader2, Lock, Coins, FilePlus2, FileText, IdCard, Info, Layers, Plus, Printer, Search, ShoppingCart, UserRound, Users, Wallet, X } from "lucide-react";
@@ -305,6 +306,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
 
   const canPay = workspacePeriod ? !!permissions?.includes("revenues.create") && !!permissions?.includes("customers.edit") : ["Master", "Helper", "Operator"].includes(session.role);
   const canOpenPeriod = !workspacePeriod && ["Master", "Helper"].includes(session.role);
+  const [fixing, setFixing] = useState<LedgerRow | null>(null);
 
   const selected = useMemo(() => customers.find((c) => c.id === customerId) ?? null, [customers, customerId]);
 
@@ -403,6 +405,8 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
   const view = data && data.customer.id === customerId ? data : null;
   const viewingActive = !loading && view?.period.status === "active";
   const balance = view ? view.summary.currentBalance : 0;
+  // Master corrects entries of the open account; closed periods stay as they are.
+  const canFix = session.role === "Master" && !workspacePeriod && viewingActive;
 
   function openPayment() {
     if (!view || !canPay || !viewingActive) return;
@@ -647,10 +651,10 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
             {workspacePeriod?<div className="fr-table-scroll"><table className="fr-customer-table"><thead><tr>{["التاريخ","رقم الإيصال","البيان","طرف","رقم الأوردر","طريقة الدفع","مدين","دائن","الرصيد"].map(title=><th key={title}>{title}</th>)}</tr></thead><tbody>{view.rows.map(row=><tr key={row.id}><td>{dayLabel(row.txn_date_text)}</td><td>{row.receipt_number||"—"}</td><td>{row.description||typeLabel(row)}</td><td>{row.party||view.customer.party||"—"}</td><td><OrderReference id={row.order_id} number={row.order_number} onOpen={onOrderClick}/></td><td>{row.payment_method||"—"}</td><td>{row.debit?money(row.debit):"—"}</td><td>{row.credit?money(row.credit):"—"}</td><td>{money(row.balance)}</td></tr>)}{!view.rows.length&&<tr><td colSpan={9} className="fr-empty">لا توجد حركات في هذه الفترة</td></tr>}</tbody></table></div>:(
             <div className="cl-table-wrap">
               <table className="cl-table">
-                <thead><tr>{COLUMNS.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+                <thead><tr>{COLUMNS.map((c) => <th key={c}>{c}</th>)}{canFix && <th>تعديل</th>}</tr></thead>
                 <tbody>
                   {view.rows.length === 0 ? (
-                    <tr><td colSpan={COLUMNS.length} className="cl-table-empty">لا توجد حركات في هذه الفترة</td></tr>
+                    <tr><td colSpan={COLUMNS.length + (canFix ? 1 : 0)} className="cl-table-empty">لا توجد حركات في هذه الفترة</td></tr>
                   ) : view.rows.map((row, index) => {
                     const virtual = row.source === "system";
                     const isLast = index === view.rows.length - 1;
@@ -674,6 +678,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
                         <td className="cl-num cl-debit">{row.debit > 0 ? money(row.debit) : "0"}</td>
                         <td className="cl-num cl-credit">{row.credit > 0 ? money(row.credit) : <Dash red />}</td>
                         <td className={`cl-num cl-balance${row.balance > 0 ? " pos" : " neg"}`}>{money(row.balance)}</td>
+                        {canFix && <td>{isEditableEntry(row) ? <button type="button" className="ghost-btn compact" onClick={() => setFixing(row)}>تعديل</button> : <Dash />}</td>}
                       </tr>
                     );
                   })}
@@ -694,6 +699,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
         </>
       ) : null}
 
+      {fixing && view ? <LedgerEntryEditor entry={fixing} customerId={view.customer.id} onClose={() => setFixing(null)} onSaved={(text) => { setFixing(null); setNotice({ text, ok: true }); setTick((value) => value + 1); }} /> : null}
       {payOpen && view ? (
         <div className="cl-modal-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !paySaving) setPayOpen(false); }}>
           <form className="cl-modal" role="dialog" aria-modal="true" aria-labelledby={controlId("cl-pay-title")} onSubmit={(event) => { event.preventDefault(); void savePayment(); }} noValidate><PopupWindowControls onClose={() => { if (!paySaving) setPayOpen(false); }} />

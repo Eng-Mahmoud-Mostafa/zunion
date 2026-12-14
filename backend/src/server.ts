@@ -2656,7 +2656,8 @@ app.post("/api/customer-accounts/transactions", requireAppPermission("customers.
   res.status(201).json({ transaction: row });
 });
 
-app.delete("/api/customer-accounts/transactions/:id", requireAppPermission("customers.edit"), requireAuth, async (req, res) => {
+// Correcting what was already entered in a customer account is for Master only.
+app.delete("/api/customer-accounts/transactions/:id", requireAppPermission("customers.edit"), requireAuth, requireRole("Master"), async (req, res) => {
   const txnId = param(req.params.id);
   const customerId = String(req.query.customer_id ?? "");
   const before = await query("select * from customer_account_transactions where id=$1", [txnId]);
@@ -2672,7 +2673,7 @@ app.delete("/api/customer-accounts/transactions/:id", requireAppPermission("cust
   res.json({ ok: true });
 });
 
-app.patch("/api/customer-accounts/transactions/:id", requireAppPermission("customers.edit"), requireAuth, async (req, res) => {
+app.patch("/api/customer-accounts/transactions/:id", requireAppPermission("customers.edit"), requireAuth, requireRole("Master"), async (req, res) => {
   const txnId = param(req.params.id);
   const parsed = customerTransactionUpdateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid transaction update", issues: parsed.error.issues });
@@ -2695,6 +2696,38 @@ app.patch("/api/customer-accounts/transactions/:id", requireAppPermission("custo
     await audit(req.user!, "CUSTOMER_ACCOUNT_TRANSACTION_UPDATED", "customer_account_transactions", txnId, before.rows[0], updated);
   }
   res.json({ transaction: updated });
+});
+
+// Statement lines that come from an order are corrected on the order itself:
+// only its count, price and paid amount, and only by Master.
+const orderEntrySchema = z.object({
+  customer_id: z.string().uuid(),
+  quantity: z.coerce.number().int().min(0).max(1_000_000).optional(),
+  price: z.coerce.number().min(0).max(100_000_000).optional(),
+  paid: z.coerce.number().min(0).max(100_000_000).optional(),
+});
+app.patch("/api/customer-accounts/order-entries/:orderId", requireAppPermission("customers.edit"), requireAuth, requireRole("Master"), async (req, res) => {
+  const orderId = z.string().uuid().safeParse(req.params.orderId);
+  const parsed = orderEntrySchema.safeParse(req.body);
+  if (!orderId.success || !parsed.success) return res.status(400).json({ message: "بيانات التعديل غير صالحة" });
+  const { customer_id, quantity, price, paid } = parsed.data;
+  const amounts = "select quantity, price, paid, total from orders where id=$1";
+  const change = await tx(async client => {
+    const run = (sql: string, params: unknown[] = []) => client.query(sql, params);
+    await lockFinancialPosting(run);
+    const found = await client.query(
+      "select quantity, price, paid, total, to_char(coalesce(delivery_date, created_at::date),'YYYY-MM-DD') as finance_date from orders where id=$1 and customer_id=$2 and draft=false for update",
+      [orderId.data, customer_id]);
+    if (!found.rows[0]) return null;
+    await assertFinancialDateOpen(run, found.rows[0].finance_date);
+    await client.query("update orders set quantity=coalesce($2, quantity), price=coalesce($3, price), paid=coalesce($4, paid), updated_by=$5 where id=$1",
+      [orderId.data, quantity ?? null, price ?? null, paid ?? null, req.user!.id]);
+    const { finance_date: _date, ...before } = found.rows[0];
+    return { before, after: (await client.query(amounts, [orderId.data])).rows[0] };
+  });
+  if (!change) return res.status(404).json({ message: "الأوردر غير موجود في حساب هذا العميل" });
+  await audit(req.user!, "CUSTOMER_ACCOUNT_ORDER_CORRECTED", "orders", orderId.data, change.before, change.after);
+  res.json({ ok: true });
 });
 
 /* ------------------------------------------------------------------ */
