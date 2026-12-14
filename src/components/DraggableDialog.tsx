@@ -13,6 +13,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Copy, Expand, Maximize2, Minus, Square, X } from "lucide-react";
+import { uiScale } from "../utils/uiScale";
+
+// The window measured in the page's own pixels, which the scale makes larger.
+const viewWidth = () => window.innerWidth / uiScale();
+const viewHeight = () => window.innerHeight / uiScale();
 
 const EDGE = 8;
 const CASCADE = 26;
@@ -140,7 +145,7 @@ export function DraggableDialog({
   const applyPos = useCallback((next: Point) => {
     posRef.current = next;
     setPos(next);
-    setMaxHeight(Math.max(160, Math.round(window.innerHeight - next.y - EDGE)));
+    setMaxHeight(Math.max(160, Math.round(viewHeight() - next.y - EDGE)));
   }, []);
 
   const applySize = useCallback((next: Size) => {
@@ -152,21 +157,21 @@ export function DraggableDialog({
   const clampPos = useCallback((x: number, y: number): Point => {
     const node = dialogRef.current;
     const width = sizeRef.current?.w ?? node?.offsetWidth ?? 0;
-    const height = Math.min(sizeRef.current?.h ?? node?.offsetHeight ?? 0, window.innerHeight - 2 * EDGE);
+    const height = Math.min(sizeRef.current?.h ?? node?.offsetHeight ?? 0, viewHeight() - 2 * EDGE);
     return {
-      x: Math.min(Math.max(x, EDGE), Math.max(EDGE, window.innerWidth - width - EDGE)),
-      y: Math.min(Math.max(y, EDGE), Math.max(EDGE, window.innerHeight - height - EDGE)),
+      x: Math.min(Math.max(x, EDGE), Math.max(EDGE, viewWidth() - width - EDGE)),
+      y: Math.min(Math.max(y, EDGE), Math.max(EDGE, viewHeight() - height - EDGE)),
     };
   }, []);
 
   const computeMaxRect = useCallback((): Rect => {
-    const viewport = { x: EDGE, y: EDGE, w: window.innerWidth - 2 * EDGE, h: window.innerHeight - 2 * EDGE };
+    const viewport = { x: EDGE, y: EDGE, w: viewWidth() - 2 * EDGE, h: viewHeight() - 2 * EDGE };
     const bounds = maximizeBounds?.();
     if (!bounds) return viewport;
     const x = Math.max(bounds.x, 0);
     const y = Math.max(bounds.y, 0);
-    const right = Math.min(bounds.x + bounds.w, window.innerWidth);
-    const bottom = Math.min(bounds.y + bounds.h, window.innerHeight);
+    const right = Math.min(bounds.x + bounds.w, viewWidth());
+    const bottom = Math.min(bounds.y + bounds.h, viewHeight());
     return right - x < MIN_WIDTH || bottom - y < MIN_HEIGHT ? viewport : { x, y, w: right - x, h: bottom - y };
   }, [maximizeBounds]);
 
@@ -185,13 +190,13 @@ export function DraggableDialog({
     const defaultSize = defaultSizeRef.current;
     if (windowControls && defaultSize) {
       applySize({
-        w: Math.max(MIN_WIDTH, Math.min(defaultSize.w, window.innerWidth - 2 * EDGE)),
-        h: Math.max(MIN_HEIGHT, Math.min(defaultSize.h, window.innerHeight - 2 * EDGE)),
+        w: Math.max(MIN_WIDTH, Math.min(defaultSize.w, viewWidth() - 2 * EDGE)),
+        h: Math.max(MIN_HEIGHT, Math.min(defaultSize.h, viewHeight() - 2 * EDGE)),
       });
     }
     const width = sizeRef.current?.w ?? node.offsetWidth;
-    const height = Math.min(sizeRef.current?.h ?? node.offsetHeight, window.innerHeight - 2 * EDGE);
-    applyPos(clampPos((window.innerWidth - width) / 2 + step, Math.max(EDGE, (window.innerHeight - height) / 2 - 40) + step));
+    const height = Math.min(sizeRef.current?.h ?? node.offsetHeight, viewHeight() - 2 * EDGE);
+    applyPos(clampPos((viewWidth() - width) / 2 + step, Math.max(EDGE, (viewHeight() - height) / 2 - 40) + step));
     return () => { openWindows = Math.max(0, openWindows - 1); };
   }, [modal, windowControls, applyPos, applySize, clampPos]);
 
@@ -201,8 +206,8 @@ export function DraggableDialog({
     if (modal) return;
     const onResize = () => {
       if (sizeRef.current) {
-        const w = Math.min(sizeRef.current.w, window.innerWidth - 2 * EDGE);
-        const h = Math.min(sizeRef.current.h, window.innerHeight - 2 * EDGE);
+        const w = Math.min(sizeRef.current.w, viewWidth() - 2 * EDGE);
+        const h = Math.min(sizeRef.current.h, viewHeight() - 2 * EDGE);
         if (w !== sizeRef.current.w || h !== sizeRef.current.h) applySize({ w, h });
       }
       if (posRef.current) applyPos(clampPos(posRef.current.x, posRef.current.y));
@@ -292,6 +297,7 @@ export function DraggableDialog({
 
     const head = event.currentTarget;
     const pointerId = event.pointerId;
+    const scale = uiScale();
     const startX = event.clientX;
     const startY = event.clientY;
     // Absolute base coordinates: every move is base + total pointer delta, never
@@ -300,7 +306,7 @@ export function DraggableDialog({
 
     const move = (moveEvent: PointerEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
-      const next = clampPos(base.x + (moveEvent.clientX - startX), base.y + (moveEvent.clientY - startY));
+      const next = clampPos(base.x + (moveEvent.clientX - startX) / scale, base.y + (moveEvent.clientY - startY) / scale);
       if (posRef.current && next.x === posRef.current.x && next.y === posRef.current.y) return;
       moveEvent.preventDefault();
       applyPos(next);
@@ -316,6 +322,7 @@ export function DraggableDialog({
     event.preventDefault();
     event.stopPropagation();
     const pointerId = event.pointerId;
+    const scale = uiScale();
     const startX = event.clientX;
     const startY = event.clientY;
     const start: Rect = { x: posRef.current?.x ?? node.offsetLeft, y: posRef.current?.y ?? node.offsetTop, w: node.offsetWidth, h: node.offsetHeight };
@@ -323,8 +330,8 @@ export function DraggableDialog({
     const move = (moveEvent: PointerEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
       moveEvent.preventDefault();
-      const dx = moveEvent.clientX - startX;
-      const dy = moveEvent.clientY - startY;
+      const dx = (moveEvent.clientX - startX) / scale;
+      const dy = (moveEvent.clientY - startY) / scale;
       let { x, y, w, h } = start;
       if (dir.includes("e")) w = start.w + dx;
       if (dir.includes("w")) { w = start.w - dx; x = start.x + dx; }
@@ -334,8 +341,8 @@ export function DraggableDialog({
       if (h < MIN_HEIGHT) { if (dir.includes("n")) y = start.y + start.h - MIN_HEIGHT; h = MIN_HEIGHT; }
       if (x < EDGE) { w -= EDGE - x; x = EDGE; }
       if (y < EDGE) { h -= EDGE - y; y = EDGE; }
-      if (x + w > window.innerWidth - EDGE) w = window.innerWidth - EDGE - x;
-      if (y + h > window.innerHeight - EDGE) h = window.innerHeight - EDGE - y;
+      if (x + w > viewWidth() - EDGE) w = viewWidth() - EDGE - x;
+      if (y + h > viewHeight() - EDGE) h = viewHeight() - EDGE - y;
       applySize({ w: Math.round(w), h: Math.round(h) });
       posRef.current = { x: Math.round(x), y: Math.round(y) };
       setPos(posRef.current);
@@ -392,7 +399,7 @@ export function DraggableDialog({
     ? maxRect
     : pos ? { x: pos.x, y: pos.y, w: size?.w ?? NaN, h: size?.h ?? NaN } : null;
   const floatingStyle: CSSProperties | undefined = modal
-    ? mode === "maximized" ? { position: "fixed", inset: 8, width: "calc(100vw - 16px)", height: "calc(100dvh - 16px)", maxWidth: "none", maxHeight: "none", margin: 0, transform: "none" } : undefined
+    ? mode === "maximized" ? { position: "fixed", inset: 8, width: "calc(100vw / var(--ui-scale, 1) - 16px)", height: "calc(100dvh / var(--ui-scale, 1) - 16px)", maxWidth: "none", maxHeight: "none", margin: 0, transform: "none" } : undefined
     : {
         position: "fixed",
         left: rect?.x ?? 0,
@@ -403,7 +410,7 @@ export function DraggableDialog({
         transform: "none",
         zIndex: z,
         maxHeight: shownMode === "maximized" || size ? undefined : maxHeight,
-        maxWidth: `calc(100vw - ${2 * EDGE}px)`,
+        maxWidth: `calc(100vw / var(--ui-scale, 1) - ${2 * EDGE}px)`,
         // Minimized windows stay laid out (keeping scroll positions and every
         // nested editor mounted) but are hidden and ignore the pointer.
         visibility: suspended || !pos || mode === "minimized" ? "hidden" : undefined,

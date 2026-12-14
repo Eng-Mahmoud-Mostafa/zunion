@@ -10775,3 +10775,9 @@ a.cl-pill.red:hover { background: #b80f19; }
 @media (max-width: 640px) {
   .nf-head-fields { flex-basis: 100%; }
 }
+
+/* Computers open at half size, like the browser at 75% zoom; phones and tablets stay as they are. */
+@media screen and (min-width: 1025px) and (pointer: fine) {
+  :root { --ui-scale: 0.75; }
+  html { zoom: 0.75; }
+}

@@ -1,4 +1,5 @@
 import ThemeToggle from "./components/ThemeToggle";
+import { uiScale } from "./utils/uiScale";
 import { StitchCount } from "./components/StitchCount";
 import { buildOrderPrintHtml, buildFinishingLabelHtml } from "./lib/orderPrint";
 import { PopupWindowControls } from "./components/PopupWindowControls";
@@ -3750,9 +3751,10 @@ function GlobalSearchBar({ orders, customers, products, onOrderClick, onCustomer
     }
     const rect = wrapRef.current?.getBoundingClientRect();
     if (rect) {
-      const width = Math.min(500, window.innerWidth - 28);
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      setPanelPos({ top: rect.bottom + 12, left, width });
+      const scale = uiScale();
+      const width = Math.min(500, window.innerWidth / scale - 28);
+      const left = Math.max(12, Math.min(rect.left / scale, window.innerWidth / scale - width - 12));
+      setPanelPos({ top: rect.bottom / scale + 12, left, width });
     } else {
       setPanelPos({ top: 64, left: 12, width: 500 });
     }
@@ -10047,7 +10049,9 @@ function ZunionApp() {
     if (!content) return null;
     const topbar = document.querySelector("main.content > .topbar")?.getBoundingClientRect();
     const top = Math.max(content.top, topbar ? topbar.bottom : content.top, 0) + 8;
-    return { x: content.left + 8, y: top, w: content.width - 16, h: Math.min(content.bottom, window.innerHeight) - top - 8 };
+    // Measured in screen pixels; the window being placed works in page pixels.
+    const scale = uiScale();
+    return { x: content.left / scale + 8, y: top / scale, w: content.width / scale - 16, h: (Math.min(content.bottom, window.innerHeight) - top) / scale - 8 };
   }, []);
 
   function openOrderFromSearch(order: Order) {
