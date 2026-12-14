@@ -10134,8 +10134,9 @@ function ZunionApp() {
       { id: "machineDist", label: "توزيع المكن", visible: false, icon: LayoutGrid },
       { id: "finance", label: "مصروفات وإيرادات", visible: true, icon: WalletCards },
       { id: "attendance", label: "الحضور والانصراف", visible: true, icon: CalendarClock },
-      { id: "reports", label: "التقارير", visible: true, icon: BarChart3 },
-      { id: "audit", label: "سجل العمليات", visible: true, icon: History },
+      // Hidden from the side menu for now; set visible back to true to restore.
+      { id: "reports", label: "التقارير", visible: false, icon: BarChart3 },
+      { id: "audit", label: "سجل العمليات", visible: false, icon: History },
       { id: "settings", label: "الإعدادات", visible: true, icon: Settings },
     ];
     return all
