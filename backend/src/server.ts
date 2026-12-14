@@ -32,7 +32,7 @@ import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
 import { ensureSeededUsers } from "./seed.js";
 import { ensureSchema } from "./ensureSchema.js";
 import { financeChanged, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
-import { trackingToken, trackedOrderId, trackingPage } from "./tracking.js";
+import { findTrackedOrders, searchTerm, trackingPage } from "./tracking.js";
 import { whatsappNumber } from "./whatsapp.js";
 import { readProductionQueue, saveProductionQueue, completeProductionOrder, AWAITING_FINISHING_SQL } from "./productionCompletion.js";
 
@@ -1938,19 +1938,24 @@ app.get("/api/orders/:id/tracking-link", requireAuth, requireAppPermission("orde
   res.set("Cache-Control", "no-store");
   const order = await loadOrder(param(req.params.id));
   if (!order || order.draft) return res.status(404).json({ message: "الأوردر غير موجود" });
-  res.json({ path: `/api/track/${trackingToken(String(order.id))}`, whatsapp: whatsappNumber(order.phone_snapshot) });
+  res.json({ path: "/track", whatsapp: whatsappNumber(order.phone_snapshot), customerCode: String(order.customer_code_snapshot ?? "") });
 });
 
-// Public by design: the signed link is the customer's only credential, and the
-// page shows the stage of that one order.
-app.get("/api/track/:token", async (req, res) => {
-  const id = trackedOrderId(param(req.params.token));
-  const { rows } = id
-    ? await query<{ order_number: string; type: string | null; delivery_date: unknown; work_stage: string; status: string }>(
-        "select order_number, type, delivery_date, work_stage, status from orders where id=$1 and draft=false", [id])
-    : { rows: [] };
-  res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
-  res.status(rows[0] ? 200 : 404).type("html").send(trackingPage(rows[0] ?? null));
+// Public by design: one status page for every customer. It answers only "ready
+// or not" for an order number or a customer number.
+const trackingRate = new Map<string, number[]>();
+const trackingHeaders = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
+app.get("/api/track", (_req, res) => { res.set(trackingHeaders).type("html").send(trackingPage()); });
+// Per-order links sent earlier lead to the shared page.
+app.get("/api/track/:old", (_req, res) => res.redirect(302, "/track"));
+app.post("/api/track", express.urlencoded({ extended: false, limit: "2kb" }), async (req, res) => {
+  res.set(trackingHeaders);
+  // Slows down anyone trying numbers one after another.
+  const client = String(req.headers["x-forwarded-for"] ?? req.ip ?? "").split(",")[0].trim();
+  if (rateLimited(client, trackingRate, 40)) return res.status(429).type("html").send(trackingPage(undefined, [], "محاولات كثيرة، حاول مرة أخرى بعد قليل"));
+  const kind = req.body?.order !== undefined ? "order" as const : "customer" as const;
+  const search = { kind, term: searchTerm(req.body?.[kind]) };
+  res.type("html").send(trackingPage(search, await findTrackedOrders(query, search)));
 });
 
 app.patch("/api/orders/:id/finishing", requireAuth, requireRole("Master", "Helper", "Operator", "Supervisor", "Worker", "Finishing", "Finish"), async (req, res) => {

@@ -139,6 +139,7 @@ export async function authorizeSession(
     !req.path.startsWith("/api/") ||
     req.path === "/api/health" ||
     // The customer tracking page is public: a stale staff cookie must not block it.
+    req.path === "/api/track" ||
     req.path.startsWith("/api/track/") ||
     ["/api/auth/logout", "/api/auth/login", "/api/auth/forgot-password", "/api/auth/verify-reset-code", "/api/auth/reset-password"].includes(req.path)
   )

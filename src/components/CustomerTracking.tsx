@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link2, MessageCircle } from "lucide-react";
 
-type TrackingLink = { path: string; whatsapp: string | null };
+type TrackingLink = { path: string; whatsapp: string | null; customerCode: string };
 
-/** Manual "send the customer their tracking link" buttons for one order. */
+/** Manual "send the customer the status page link" buttons on an order. */
 export default function CustomerTracking({ orderId, orderNumber, customerName }: { orderId: string; orderNumber: string; customerName: string }) {
   const [link, setLink] = useState<TrackingLink | null>(null);
   const [copied, setCopied] = useState(false);
@@ -22,7 +22,14 @@ export default function CustomerTracking({ orderId, orderNumber, customerName }:
 
   if (!link) return null;
   const url = `${window.location.origin}${link.path}`;
-  const message = `أهلاً ${customerName}،\nتقدر تتابع حالة أوردرك رقم ${orderNumber} من الرابط ده:\n${url}\nZunion`;
+  const message = [
+    `أهلاً ${customerName}،`,
+    "تقدر تعرف أوردرك جاهز ولا لسه من الرابط ده:",
+    url,
+    `رقم الأوردر: ${orderNumber}`,
+    link.customerCode ? `رقم العميل: ${link.customerCode}` : "",
+    "Zunion",
+  ].filter(Boolean).join("\n");
 
   async function copy() {
     try {
