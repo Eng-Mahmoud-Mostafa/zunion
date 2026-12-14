@@ -6811,8 +6811,12 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       setQueueRefresh(value => value + 1);
       onFinished?.(id);
       setToast("تم إنهاء التشغيل وتحويل الأوردر إلى التشطيب بنجاح");
-    }).catch(() => {
-      setCellError((current) => ({ ...current, [key]: "تعذر نقل الأوردر إلى التشطيب. حاول مرة أخرى." }));
+    }).catch((failure: Error & { status?: number }) => {
+      // Show why the server refused; its few English replies get an Arabic reason.
+      const reason = /[\u0600-\u06FF]/.test(failure.message) ? failure.message
+        : failure.status === 403 ? "هذا الحساب غير مسموح له بإنهاء هذه المرحلة" : "حاول مرة أخرى.";
+      const code = failure.status ? ` (${failure.status})` : "";
+      setCellError((current) => ({ ...current, [key]: `تعذر نقل الأوردر إلى التشطيب: ${reason}${code}` }));
     }).finally(() => {
       completingProductionRef.current.delete(id);
       setCellSaving((current) => withoutKey(current, key));
