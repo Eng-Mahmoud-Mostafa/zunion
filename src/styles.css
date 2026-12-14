@@ -695,15 +695,11 @@ textarea:focus {
 }
 
 /* order list inline thumbnail */
-.orders-list-num {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+/* The number stays a normal table cell: making the cell flex detached its borders from the row. */
 .orders-list-thumb {
   display: inline-flex;
-  flex-shrink: 0;
+  margin-inline-start: 8px;
+  vertical-align: middle;
 }
 
 .orders-list-thumb .attachment-thumb {
