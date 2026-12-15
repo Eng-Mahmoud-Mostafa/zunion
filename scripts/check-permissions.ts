@@ -80,6 +80,11 @@ const supervisorDenied: PermissionKey[] = [
 assert(hasAll("Supervisor", supervisorHas), `Supervisor has ${supervisorHas.join(", ")}`);
 assert(hasNone("Supervisor", supervisorDenied), `Supervisor denied ${supervisorDenied.join(", ")}`);
 
+console.log("== 5b. orders.open: open one order from the production screens, view only ==");
+assert(isPermissionKey("orders.open"), "orders.open is a known permission");
+assert(roleDefaultPermissions.Supervisor.includes("orders.open"), "Supervisor can open an order from the production screens");
+assert(!roleDefaultPermissions.Finishing.includes("orders.open"), "Finishing does not get it by default");
+
 console.log("== 6. Finishing (Finishing 1-2): finishing ONLY ==");
 assertSetEqual("Finishing permissions", roleDefaultPermissions.Finishing, [
   "finishing.view", "finishing.update", "finishing.upload", "finishing.print",

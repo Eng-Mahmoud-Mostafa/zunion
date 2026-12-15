@@ -1,5 +1,5 @@
 export const permissionKeys = [
-  "dashboard.view", "orders.view", "orders.create", "orders.edit", "orders.delete", "orders.print",
+  "dashboard.view", "orders.view", "orders.create", "orders.edit", "orders.delete", "orders.print", "orders.open",
   "customers.view", "customers.create", "customers.edit", "customers.delete", "customers.print",
   "products.view", "products.create", "products.edit", "products.delete", "products.print",
   "search.use", "expenses.view", "expenses.create", "expenses.print", "revenues.view", "revenues.create", "revenues.print",
@@ -40,7 +40,7 @@ export const roleDefaultPermissions: Record<string, PermissionKey[]> = {
   ],
   Supervisor: [
     "dashboard.view",
-    "orders.view", "orders.create", "orders.edit", "orders.print",
+    "orders.view", "orders.open", "orders.create", "orders.edit", "orders.print",
     "products.view", "products.create", "products.edit", "products.print",
     "search.use",
     "operation.view", "operation.update", "operation.upload", "operation.print",

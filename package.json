@@ -7,6 +7,7 @@
     "check:account-ledger": "node scripts/check-account-ledger.mjs",
     "check:draft-autosave": "node scripts/check-draft-autosave.mjs",
     "check:order-account-posting": "node scripts/check-order-account-posting.mjs",
+    "check:order-open-permission": "node scripts/check-order-open-permission.mjs",
     "check:account-ledger-ui": "node scripts/verify-customer-ledger.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build --configLoader native",

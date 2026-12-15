@@ -251,6 +251,7 @@ const PERMISSION_LABELS: Record<PermissionKey, string> = {
   "orders.edit": "تعديل الأوردرات",
   "orders.delete": "حذف الأوردرات",
   "orders.print": "طباعة الأوردرات",
+  "orders.open": "فتح تفاصيل الأوردر من التشغيل (عرض فقط)",
   "search.use": "البحث في الأوردرات",
   "customers.view": "عرض العملاء",
   "customers.create": "إضافة عميل جديد",
@@ -301,7 +302,7 @@ const PERMISSION_LABELS: Record<PermissionKey, string> = {
 
 const MODULE_GROUPS: ModuleGroup[] = [
   { id: "home", label: "الرئيسية", hint: "صلاحيات لوحة التحكم العامة.", keys: ["dashboard.view"] },
-  { id: "orders", label: "الأوردرات", hint: "عرض الأوردرات وإضافتها وتعديلها وحذفها وطباعتها والبحث فيها.", keys: ["orders.view", "orders.create", "orders.edit", "orders.delete", "orders.print", "search.use"] },
+  { id: "orders", label: "الأوردرات", hint: "عرض الأوردرات وإضافتها وتعديلها وحذفها وطباعتها والبحث فيها.", keys: ["orders.view", "orders.create", "orders.edit", "orders.delete", "orders.print", "orders.open", "search.use"] },
   { id: "customers", label: "العملاء", hint: "إدارة بيانات العملاء وحساباتهم.", keys: ["customers.view", "customers.create", "customers.edit", "customers.delete", "customers.print"] },
   { id: "products", label: "المنتجات", hint: "قائمة المنتجات وصورها وأسعارها.", keys: ["products.view", "products.create", "products.edit", "products.delete", "products.print"] },
   { id: "accounts", label: "الحسابات", hint: "الحسابات اليومية والرواتب والمصروفات والإيرادات.", keys: ["dailyAccounts.view", "salaries.view", "expenses.view", "expenses.create", "expenses.print", "revenues.view", "revenues.create", "revenues.print"] },

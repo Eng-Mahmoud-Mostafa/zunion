@@ -374,6 +374,7 @@ const permissionGroups: Array<{ group: string; permissions: Array<{ key: Permiss
     { key: "orders.edit", label: "الأوردرات", action: "تعديل" },
     { key: "orders.delete", label: "الأوردرات", action: "حذف" },
     { key: "orders.print", label: "الأوردرات", action: "طباعة" },
+    { key: "orders.open", label: "فتح تفاصيل الأوردر من التشغيل", action: "عرض فقط" },
   ] },
   { group: "العملاء", permissions: [
     { key: "customers.view", label: "بيانات العملاء", action: "عرض" },
@@ -635,6 +636,8 @@ const routePermissions: Partial<Record<View, PermissionKey>> = {
 };
 
 function canAccessView(session: Session | null, view: View) {
+  // Opening one order from the production screens needs only «orders.open»; the full orders list still needs «orders.view».
+  if (view === "editOrder") return hasPermission(session, "orders.view") || hasPermission(session, "orders.open");
   const key = routePermissions[view];
   return !key || hasPermission(session, key);
 }
@@ -10246,7 +10249,7 @@ function ZunionApp() {
   // permission); every other section opens it view-only.
   const canOpenOrder = canAccessView(session, "editOrder");
   const onOrderNumberClick = canOpenOrder ? (key: string, order?: Order) => openOrderDetails(key, order, false) : undefined;
-  const onOrderNumberClickTracking = canOpenOrder ? (key: string, order?: Order) => openOrderDetails(key, order, true) : undefined;
+  const onOrderNumberClickTracking = canOpenOrder ? (key: string, order?: Order) => openOrderDetails(key, order, hasPermission(session, "orders.view")) : undefined;
 
   const reportDirty = (id: string) => (dirty: boolean) => {
     setDirtyMap((map) => (map[id] === dirty ? map : { ...map, [id]: dirty }));
