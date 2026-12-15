@@ -5170,8 +5170,14 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
           });
         }
         return true;
-      } catch {
-        setSaveError("تعذر حفظ المسودة تلقائيًا. تحقق من الاتصال ثم أعد المحاولة.");
+      } catch (error) {
+        console.error("Draft autosave failed", error);
+        // Say what the server refused. Only a request that never got an answer is a connection problem.
+        const status = (error as { status?: number }).status;
+        const reason = error instanceof Error ? error.message : "";
+        setSaveError(status && status >= 400 && status < 500 && /[\u0600-\u06FF]/.test(reason)
+          ? `تعذر حفظ المسودة تلقائيًا: ${reason}`
+          : "تعذر حفظ المسودة تلقائيًا. تحقق من الاتصال ثم أعد المحاولة.");
         return false;
       } finally {
         setSaving(false);
@@ -9951,7 +9957,13 @@ function ZunionApp() {
         if ((error as { status?: number }).status !== 404) throw error;
       }
     }
-    const result = await backendJson<{ id: string; order_number?: string }>("/api/orders", { method: "POST", body });
+    const result = await backendJson<{ id: string; order_number?: string; created?: boolean }>("/api/orders", { method: "POST", body });
+    if (result.created === false) {
+      // The server already had this id (an earlier attempt landed but its answer was lost),
+      // and create never rewrites an existing order. Send the latest values as an edit so a
+      // retry cannot report a save that dropped them.
+      await backendJson(`/api/orders/${encodeURIComponent(result.id)}`, { method: "PUT", body });
+    }
     return { ...orderWithRefs, id: result.id, order_number: result.order_number || orderWithRefs.order_number };
   }
 

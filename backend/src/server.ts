@@ -1574,8 +1574,8 @@ app.post("/api/orders", requireAuth, requireRole("Master", "Helper", "Operator",
         source_party: order.source_party,
         source_party_id: order.source_party_id,
         old_balance: order.old_account,
-      });
-      await ensureCustomerAccount(customerId, client);
+      }, { linkOnly: order.draft === true });
+      if (customerId) await ensureCustomerAccount(customerId, client);
       const clientId = order.id ?? null;
       let orderPartyId = order.source_party_id ? String(order.source_party_id) : "";
       if (!orderPartyId) {
@@ -1687,6 +1687,8 @@ app.put("/api/orders/:id", requireAuth, requireRole("Master", "Helper", "Operato
   const parsed = orderSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid order", issues: parsed.error.issues });
   const order = parsed.data;
+  // A late autosave must never turn an order that was already submitted back into a draft.
+  if (order.draft === true && oldOrder.draft !== true) return res.status(409).json({ message: "تم إرسال هذا الأوردر بالفعل ولا يمكن إعادته إلى مسودة" });
   let orderPartyId = order.source_party_id ? String(order.source_party_id) : "";
   if (!orderPartyId) {
     const pn = (order.source_party ?? "").trim();
@@ -1732,15 +1734,16 @@ app.put("/api/orders/:id", requireAuth, requireRole("Master", "Helper", "Operato
   if (!changes.length) return res.json({ ok: true, changed: false });
   try {
     await tx(async (client) => {
+      let linkedCustomerId: string | null = null;
       try {
-        await ensureCustomer(client, {
+        linkedCustomerId = await ensureCustomer(client, {
           name: order.customer_name_snapshot,
           code: order.customer_code_snapshot,
           phone: order.phone_snapshot,
           source_party: order.source_party,
           source_party_id: order.source_party_id,
           old_balance: order.old_account,
-        });
+        }, { linkOnly: order.draft === true });
       } catch (error) {
         const code = (error as { code?: string })?.code;
         if (code === "ZUNION_PARTY_MISMATCH") {
@@ -1758,6 +1761,12 @@ app.put("/api/orders/:id", requireAuth, requireRole("Master", "Helper", "Operato
          where id=$34`,
         [next.source_party, orderPartyId || null, next.customer_name_snapshot, next.customer_code_snapshot, next.phone_snapshot, next.delivery_date, next.type, order.productId ?? null, next.product_name_snapshot, next.payment_method, next.custom_payment_method, next.materials_status, next.machine_name, next.worker_name, next.operation_methods, next.operation_attachments, next.quantity, next.price, next.paid, next.old_account, next.status, next.work_stage, next.notes, next.message_text, next.quality_notes, next.damaged_pieces, next.production_notes, next.finishing_notes, next.details, next.draft, req.user!.id, next.color, next.logo_name, id],
       );
+      // Only a draft follows the customer picked for it. A submitted order keeps its customer
+      // so its account entries stay with the same customer.
+      if (oldOrder.draft === true && linkedCustomerId && linkedCustomerId !== oldOrder.customer_id) {
+        await ensureCustomerAccount(linkedCustomerId, client);
+        await client.query("update orders set customer_id=$1 where id=$2", [linkedCustomerId, id]);
+      }
       await recordOrderEdit(client, id, req.user!, changes);
     });
   } catch (error) {
