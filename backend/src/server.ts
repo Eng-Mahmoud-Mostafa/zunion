@@ -34,6 +34,7 @@ import { ensureSeededUsers } from "./seed.js";
 import { ensureSchema } from "./ensureSchema.js";
 import { financeChanged, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
 import { findTrackedOrders, searchTerm, trackingPage } from "./tracking.js";
+import { PURCHASE_COLUMNS, purchaseCreateSchema, purchaseFulfillSchema } from "./purchases.js";
 import { whatsappNumber } from "./whatsapp.js";
 import { readProductionQueue, saveProductionQueue, completeProductionOrder, AWAITING_FINISHING_SQL } from "./productionCompletion.js";
 
@@ -82,6 +83,7 @@ const serviceRoutedPrefixes = [
   "/roles",
   "/finishing",
   "/track",
+  "/purchases",
 ];
 
 app.use((req, _res, next) => {
@@ -92,6 +94,13 @@ app.use((req, _res, next) => {
 });
 
 app.use(authorizeSession);
+
+// مسؤول المشتريات يرى قسم المشتريات فقط: لا أوردرات ولا عملاء ولا حسابات. كل ما عدا /api/purchases والدخول مرفوض.
+app.use((req, res, next) => {
+  if (req.authorizedSession?.role !== "Purchasing") return next();
+  if (req.path === "/api/purchases" || req.path.startsWith("/api/purchases/") || req.path === "/api/health" || req.path.startsWith("/api/auth/")) return next();
+  return res.status(403).json({ message: "غير مصرح لك بتنفيذ هذا الإجراء" });
+});
 
 app.use(["/api/finance","/api/monthly-periods","/api/expenses","/api/incomes","/api/reports","/api/account-ledger","/api/account-balances","/api/customer-accounts"],(_req,res,next)=>{res.set("Cache-Control","no-store");next();});
 app.get("/api/finance/maintenance", requireAppPermission("dailyAccounts.view"), async (req,res) => {
@@ -674,6 +683,47 @@ async function tryNotify(action: () => Promise<unknown>) {
   try { await action(); }
   catch (error) { console.error("Notification delivery failed", error); }
 }
+
+// قسم المشتريات: كل إجراء له صلاحيته؛ لا يوجد أي ربط بالأوردرات أو العملاء أو الحسابات.
+app.get("/api/purchases", requireAuth, requireAppPermission("purchases.view"), async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  const { rows } = await query(`select ${PURCHASE_COLUMNS} from purchase_requests order by (status = 'pending') desc, requested_at desc limit 500`);
+  res.json({ requests: rows });
+});
+
+app.post("/api/purchases", requireAuth, requireAppPermission("purchases.create", "ليس لديك صلاحية لكتابة طلب شراء"), async (req, res) => {
+  const parsed = purchaseCreateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اكتب العدد ونوع المطلوب" });
+  const session = req.authorizedSession ?? loadAppSessionCookie(req);
+  const by = String(session?.fullName || session?.username || req.user!.email);
+  const { rows } = await query(
+    `insert into purchase_requests (quantity, item, notes, requested_by, requested_by_name) values ($1,$2,$3,$4,$5) returning ${PURCHASE_COLUMNS}`,
+    [parsed.data.quantity, parsed.data.item, parsed.data.notes, req.user!.id, by],
+  );
+  await audit(req.user!, "PURCHASE_REQUEST_CREATED", "purchase_requests", rows[0].id, undefined, { quantity: parsed.data.quantity, item: parsed.data.item });
+  res.status(201).json({ request: rows[0] });
+});
+
+app.patch("/api/purchases/:id/fulfill", requireAuth, requireAppPermission("purchases.fulfill", "ليس لديك صلاحية لإقفال طلب الشراء"), async (req, res) => {
+  const id = String(req.params.id);
+  if (!z.string().uuid().safeParse(id).success) return res.status(400).json({ message: "طلب غير صحيح" });
+  const parsed = purchaseFulfillSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اكتب سعر القطعة" });
+  const session = req.authorizedSession ?? loadAppSessionCookie(req);
+  const by = String(session?.fullName || session?.username || req.user!.email);
+  const { rows } = await query(
+    `update purchase_requests set status='done', unit_price=$2::numeric, total_price=round(quantity*$2::numeric,2), fulfill_details=$3,
+            fulfilled_by=$4, fulfilled_by_name=$5, fulfilled_at=now()
+     where id=$1 and status='pending' returning ${PURCHASE_COLUMNS}`,
+    [id, parsed.data.unitPrice, parsed.data.details, req.user!.id, by],
+  );
+  if (!rows[0]) {
+    const exists = await query("select status from purchase_requests where id=$1", [id]);
+    return res.status(exists.rows[0] ? 409 : 404).json({ message: exists.rows[0] ? "الطلب مقفل بالفعل" : "الطلب غير موجود" });
+  }
+  await audit(req.user!, "PURCHASE_REQUEST_FULFILLED", "purchase_requests", id, { status: "pending" }, { unitPrice: parsed.data.unitPrice, totalPrice: rows[0].totalPrice });
+  res.json({ request: rows[0] });
+});
 
 app.get("/api/notifications", requireAuth, async (req, res) => {
   const username = loadAppSessionCookie(req)?.username;

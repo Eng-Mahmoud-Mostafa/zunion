@@ -95,7 +95,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   const email = session.email || `${session.username || "user"}@zunion.local`;
   const role = session.role || "Worker";
-  const databaseRole = ["Master", "Helper", "Worker", "Finish", "Operator", "Supervisor", "Finishing"].includes(role) ? role : "Worker";
+  const databaseRole = ["Master", "Helper", "Worker", "Finish", "Operator", "Supervisor", "Finishing", "Purchasing"].includes(role) ? role : "Worker";
   try {
     const { rows } = await query<AuthUser & { token_version: number }>(
       `insert into users (email, role, username, full_name)

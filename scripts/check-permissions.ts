@@ -132,5 +132,10 @@ expectPages("Operator", ["dashboard", "orders", "new", "addCustomer", "addProduc
 expectPages("Supervisor", ["dashboard", "orders", "new", "addProduct", "search", "worker", "reports", "import", "alerts"]);
 expectPages("Finishing", ["finish"]);
 
+console.log("== 7. purchases (قسم المشتريات) ==");
+assertSetEqual("Purchasing permissions", roleDefaultPermissions.Purchasing, ["purchases.view", "purchases.fulfill"]);
+for (const role of ["Supervisor", "Operator"]) assert(roleDefaultPermissions[role].includes("purchases.create") && !roleDefaultPermissions[role].includes("purchases.fulfill"), `${role} writes requests but cannot close them`);
+for (const role of ["Helper", "Worker", "Finishing", "Finish", "Design"]) assert(!roleDefaultPermissions[role].some((k) => k.startsWith("purchases.")), `${role} has no purchases permission`);
+
 console.log("\n" + (failures === 0 ? "ALL PERMISSION CHECKS PASSED" : `${failures} CHECK(S) FAILED`));
 process.exit(failures === 0 ? 0 : 1);

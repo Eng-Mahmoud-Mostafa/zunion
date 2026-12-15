@@ -1,6 +1,7 @@
 export const permissionKeys = [
   "dashboard.view", "orders.view", "orders.create", "orders.edit", "orders.delete", "orders.print", "orders.open", "orders.openFinishing",
   "customers.view", "customers.create", "customers.edit", "customers.delete", "customers.print",
+  "purchases.view", "purchases.create", "purchases.fulfill",
   "products.view", "products.create", "products.edit", "products.delete", "products.print",
   "search.use", "expenses.view", "expenses.create", "expenses.print", "revenues.view", "revenues.create", "revenues.print",
   "dailyAccounts.view", "salaries.view",
@@ -28,8 +29,10 @@ export const roleDefaultPermissions: Record<string, PermissionKey[]> = {
     "customers.view", "customers.create", "customers.edit", "customers.print",
     "products.view", "search.use", "import.export",
   ],
+  // Operator is shown as «اداره عملاء» (customer management) in the app.
   Operator: [
     "dashboard.view",
+    "purchases.view", "purchases.create",
     "orders.view", "orders.create", "orders.edit", "orders.print",
     "customers.view", "customers.create", "customers.edit", "customers.print",
     "products.view", "products.create", "products.edit", "products.print",
@@ -41,6 +44,7 @@ export const roleDefaultPermissions: Record<string, PermissionKey[]> = {
   Supervisor: [
     "dashboard.view",
     "orders.view", "orders.open", "orders.create", "orders.edit", "orders.print",
+    "purchases.view", "purchases.create",
     "products.view", "products.create", "products.edit", "products.print",
     "search.use",
     "operation.view", "operation.update", "operation.upload", "operation.print",
@@ -50,6 +54,11 @@ export const roleDefaultPermissions: Record<string, PermissionKey[]> = {
     "dashboard.view", "orders.view", "orders.edit", "orders.print",
     "products.view",
     "operation.view", "operation.update", "operation.upload", "operation.print",
+  ],
+  // مسؤول مشتريات: sees purchase requests and closes them (تم + price + details). Cannot write new requests,
+  // and has no access to orders, customers or finance.
+  Purchasing: [
+    "purchases.view", "purchases.fulfill",
   ],
   Finishing: [
     "finishing.view", "finishing.update", "finishing.upload", "finishing.print",

@@ -96,6 +96,7 @@ import CustomerAccountsPage from "./components/CustomerAccountsPage";
 import { DraggableDialog } from "./components/DraggableDialog";
 import { PartySelect, activePartyNames } from "./components/PartyManager";
 import CustomerTracking from "./components/CustomerTracking";
+import PurchasesPage from "./components/PurchasesPage";
 import SettingsPage, { type SettingsCapabilities } from "./components/SettingsPage";
 import { formatDateArabic, formatDateTimeCairo, formatDateTimeEnglish, formatMoney, formatNumber, normalizeDigitsToEnglish } from "./utils/formatters";
 import {
@@ -117,7 +118,7 @@ import { ORDER_TYPE_OPTIONS, isPrintingType, isSewingType } from "../shared/orde
 type OrderStatus = "جديد" | "في التشغيل" | "في التشطيب" | "جاهز" | "تم التسليم" | "مشكلة جودة" | "متأخر";
 type WorkflowStage = "أوردر جديد" | "يروح للتشغيل" | "التشغيل" | "يروح للتشطيب" | "التشطيب" | "الشغل جاهز" | "تم التسليم";
 type WorkStage = "new" | "operation" | "finishing" | "completed" | "cancelled";
-type View = "dashboard" | "orders" | "new" | "editOrder" | "drafts" | "draftEdit" | "addCustomer" | "addProduct" | "products" | "search" | "worker" | "machineDist" | "finish" | "print" | "sewing" | "archive" | "customers" | "customerAccounts" | "customerLedger" | "finance" | "reports" | "audit" | "import" | "attendance" | "alerts" | "settings" | "menu" | "image";
+type View = "purchases" | "dashboard" | "orders" | "new" | "editOrder" | "drafts" | "draftEdit" | "addCustomer" | "addProduct" | "products" | "search" | "worker" | "machineDist" | "finish" | "print" | "sewing" | "archive" | "customers" | "customerAccounts" | "customerLedger" | "finance" | "reports" | "audit" | "import" | "attendance" | "alerts" | "settings" | "menu" | "image";
 type Role = string;
 type Session = { email: string; username?: string; fullName?: string; role: Role; expiresAt: string; loggedInAt: string; mustChangePassword?: boolean; tokenVersion?: number; permissions?: PermissionKey[] };
 type AppNotification = { id: string; kind: string; title: string; body: string; target_kind: string; target_id: string | null; created_at: string; read_at: string | null };
@@ -385,6 +386,11 @@ const permissionGroups: Array<{ group: string; permissions: Array<{ key: Permiss
     { key: "customers.delete", label: "العملاء", action: "حذف" },
     { key: "customers.print", label: "العملاء", action: "طباعة" },
   ] },
+  { group: "المشتريات", permissions: [
+    { key: "purchases.view", label: "طلبات الشراء", action: "عرض" },
+    { key: "purchases.create", label: "طلبات الشراء", action: "كتابة طلب" },
+    { key: "purchases.fulfill", label: "طلبات الشراء", action: "إقفال (تم + السعر)" },
+  ] },
   { group: "المنتجات", permissions: [
     { key: "products.view", label: "بيانات المنتجات", action: "عرض" },
     { key: "products.create", label: "إضافة منتج", action: "إضافة" },
@@ -635,6 +641,7 @@ const routePermissions: Partial<Record<View, PermissionKey>> = {
   audit: "audit.view",
   settings: "settings.view",
   alerts: "orders.view",
+  purchases: "purchases.view",
 };
 
 function canAccessView(session: Session | null, view: View) {
@@ -1729,6 +1736,7 @@ function useOrders(session: Session | null) {
 
   async function refreshOrders() {
     if (!session) return;
+    if (session.role === "Purchasing") return;
     const request=++refreshGeneration.current;
     try {
       const result = await backendJson<{ orders: Record<string, unknown>[] }>("/api/orders");
@@ -1872,6 +1880,7 @@ function useCustomers(session: Session | null) {
 
   async function refreshCustomers() {
     if (!session) return;
+    if (session.role === "Purchasing") return;
     try {
       const result = await backendJson<{ customers: Record<string, unknown>[] }>("/api/customers");
       setLocalCustomers(result.customers.map(customerFromApi));
@@ -1934,6 +1943,7 @@ function useProducts(session: Session | null) {
 
   async function refreshProducts() {
     if (!session) return;
+    if (session.role === "Purchasing") return;
     try {
       const result = await backendJson<{ products: Record<string, unknown>[] }>("/api/products");
       setLocalProducts(result.products.map(productFromApi));
@@ -9488,7 +9498,7 @@ function Sidebar({ items, activeView, drawerOpen, onSelect, onLogout, logoutBusy
   );
 }
 
-const knownViews: View[] = ["dashboard", "orders", "new", "editOrder", "drafts", "draftEdit", "addCustomer", "addProduct", "products", "search", "worker", "machineDist", "finish", "print", "sewing", "archive", "customers", "customerAccounts", "customerLedger", "finance", "reports", "audit", "import", "attendance", "alerts", "settings", "menu"];
+const knownViews: View[] = ["dashboard", "orders", "new", "editOrder", "drafts", "draftEdit", "addCustomer", "addProduct", "products", "search", "worker", "machineDist", "finish", "print", "sewing", "archive", "customers", "customerAccounts", "customerLedger", "finance", "reports", "audit", "import", "attendance", "alerts", "purchases", "settings", "menu"];
 
 type ShellTab = { id: string; view: View; recordId?: string; label: string };
 
@@ -9519,6 +9529,7 @@ const TAB_META: Record<View, { label: string; icon: LucideIcon }> = {
   attendance: { label: "الحضور والانصراف", icon: CalendarClock },
   alerts: { label: "تنبيهات التسليم", icon: Bell },
   settings: { label: "الإعدادات", icon: Settings },
+  purchases: { label: "قسم مشتريات", icon: ShoppingBag },
   menu: { label: "القائمة", icon: LayoutGrid },
   image: { label: "عرض الصورة", icon: Image },
 };
@@ -10147,6 +10158,7 @@ function ZunionApp() {
         ],
       },
       { id: "finish", label: "التشطيب", visible: true, icon: Wrench },
+      { id: "purchases", label: "قسم مشتريات", visible: true, icon: ShoppingBag },
       {
         id: "customers", label: "العملاء", visible: true, icon: Users,
         children: [
@@ -10359,6 +10371,8 @@ function ZunionApp() {
             onAudit={(action, entityType, entityId, oldValue, newValue) => addAudit(session, action, entityType, entityId, oldValue, newValue)}
           />
         );
+      case "purchases":
+        return <PurchasesPage canCreate={hasPermission(session, "purchases.create")} canFulfill={hasPermission(session, "purchases.fulfill")} request={backendJson} />;
       case "alerts":
         return <section className="panel"><h2>تنبيهات التسليم</h2><div className="alerts-list">{buildAlerts(visibleOrders, hasPermission(session,'dailyAccounts.view')).map((alert, index) => <AlertItem key={`${alert.order.id}-${index}`} alert={alert} />)}</div></section>;
       default:
