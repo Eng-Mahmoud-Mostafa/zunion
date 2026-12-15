@@ -32,8 +32,9 @@ import { isReservedRoleName, roleUpdateRejection, validatePermissions, type Perm
 import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
 import { ensureSeededUsers } from "./seed.js";
 import { ensureSchema } from "./ensureSchema.js";
-import { financeChanged, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
+import { financeChanged, privateNotice, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
 import { findTrackedOrders, searchTerm, trackingPage } from "./tracking.js";
+import { STOCK_REQUEST_SELECT, stockAdjustSchema, stockRejectSchema, stockRequestSchema } from "./stock.js";
 import { PURCHASE_COLUMNS, purchaseCreateSchema, purchaseFulfillSchema } from "./purchases.js";
 import { whatsappNumber } from "./whatsapp.js";
 import { readProductionQueue, saveProductionQueue, completeProductionOrder, AWAITING_FINISHING_SQL } from "./productionCompletion.js";
@@ -84,6 +85,7 @@ const serviceRoutedPrefixes = [
   "/finishing",
   "/track",
   "/purchases",
+  "/stock",
 ];
 
 app.use((req, _res, next) => {
@@ -96,9 +98,17 @@ app.use((req, _res, next) => {
 app.use(authorizeSession);
 
 // مسؤول المشتريات يرى قسم المشتريات فقط: لا أوردرات ولا عملاء ولا حسابات. كل ما عدا /api/purchases والدخول مرفوض.
+// مسؤول المخزن: المخزن والمنتجات (قراءة) فقط.
+const RESTRICTED_ROLE_PATHS: Record<string, string[]> = {
+  Purchasing: ["/api/purchases"],
+  Storekeeper: ["/api/stock"],
+};
 app.use((req, res, next) => {
-  if (req.authorizedSession?.role !== "Purchasing") return next();
-  if (req.path === "/api/purchases" || req.path.startsWith("/api/purchases/") || req.path === "/api/health" || req.path.startsWith("/api/auth/")) return next();
+  const allowed = RESTRICTED_ROLE_PATHS[String(req.authorizedSession?.role)];
+  if (!allowed) return next();
+  const under = (prefix: string) => req.path === prefix || req.path.startsWith(`${prefix}/`);
+  if (allowed.some(under) || req.path === "/api/health" || under("/api/auth")) return next();
+  if (req.authorizedSession?.role === "Storekeeper" && req.method === "GET" && req.path === "/api/products") return next();
   return res.status(403).json({ message: "غير مصرح لك بتنفيذ هذا الإجراء" });
 });
 
@@ -723,6 +733,108 @@ app.patch("/api/purchases/:id/fulfill", requireAuth, requireAppPermission("purch
   }
   await audit(req.user!, "PURCHASE_REQUEST_FULFILLED", "purchase_requests", id, { status: "pending" }, { unitPrice: parsed.data.unitPrice, totalPrice: rows[0].totalPrice });
   res.json({ request: rows[0] });
+});
+
+// المخزن: الكمية تتغير فقط من هنا، وكل تغيير له حركة مسجلة.
+const stockBy = (req: express.Request) => {
+  const session = req.authorizedSession ?? loadAppSessionCookie(req);
+  return { username: String(session?.username || req.user!.email), name: String(session?.fullName || session?.username || req.user!.email) };
+};
+
+app.get("/api/stock", requireAuth, requireAppPermission("stock.view"), async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  const { rows } = await query(`select id, product_name as name, details, quantity::float8 as quantity, unit, default_price::float8 as price, status
+    from products where status = 'active' order by product_name`);
+  res.json({ products: rows });
+});
+
+app.get("/api/stock/movements", requireAuth, requireAppPermission("stock.view"), async (req, res) => {
+  const productId = typeof req.query.productId === "string" && z.string().uuid().safeParse(req.query.productId).success ? req.query.productId : null;
+  const { rows } = await query(`select m.id, m.product_id as "productId", p.product_name as "productName", m.change::float8 as change,
+      m.quantity_after::float8 as "quantityAfter", m.reason, m.note, m.by_name as "byName", m.created_at as "createdAt"
+    from stock_movements m join products p on p.id = m.product_id
+    where ($1::uuid is null or m.product_id = $1::uuid) order by m.created_at desc limit 200`, [productId]);
+  res.json({ movements: rows });
+});
+
+app.post("/api/stock/:id/adjust", requireAuth, requireAppPermission("stock.adjust", "ليس لديك صلاحية لتغيير كمية المخزن"), async (req, res) => {
+  const id = String(req.params.id);
+  if (!z.string().uuid().safeParse(id).success) return res.status(400).json({ message: "منتج غير صحيح" });
+  const parsed = stockAdjustSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اكتب الكمية (موجب للإضافة وسالب للسحب)" });
+  const by = stockBy(req);
+  const result = await tx(async (client) => {
+    const before = (await client.query("select quantity::float8 as quantity from products where id=$1 for update", [id])).rows[0];
+    if (!before) return { status: 404 as const };
+    const updated = (await client.query("update products set quantity = quantity + $2::numeric where id=$1 and quantity + $2::numeric >= 0 returning quantity::float8 as quantity", [id, parsed.data.change])).rows[0];
+    if (!updated) return { status: 409 as const, quantity: before.quantity };
+    await client.query("insert into stock_movements (product_id, change, quantity_after, reason, note, by_user_id, by_name) values ($1,$2,$3,'adjust',$4,$5,$6)",
+      [id, parsed.data.change, updated.quantity, parsed.data.note, req.user!.id, by.name]);
+    return { status: 200 as const, before: before.quantity, after: updated.quantity };
+  });
+  if (result.status === 404) return res.status(404).json({ message: "المنتج غير موجود" });
+  if (result.status === 409) return res.status(409).json({ message: `الكمية المتاحة ${result.quantity} فقط` });
+  await audit(req.user!, "STOCK_ADJUSTED", "products", id, { quantity: result.before }, { quantity: result.after, change: parsed.data.change, note: parsed.data.note });
+  res.json({ quantity: result.after });
+});
+
+app.get("/api/stock/requests", requireAuth, requireAppPermission("stock.view"), async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const session = req.authorizedSession ?? loadAppSessionCookie(req);
+  const all = appSessionHasPermission(session ?? null, "stock.fulfill");
+  const { rows } = await query(`select ${STOCK_REQUEST_SELECT} from stock_requests r join products p on p.id = r.product_id
+    where ($1::boolean or lower(r.requested_by_username) = lower($2)) order by (r.status = 'pending') desc, r.requested_at desc limit 500`, [all, stockBy(req).username]);
+  res.json({ requests: rows });
+});
+
+app.post("/api/stock/requests", requireAuth, requireAppPermission("stock.request", "ليس لديك صلاحية لطلب منتج من المخزن"), async (req, res) => {
+  const parsed = stockRequestSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اختر المنتج واكتب الكمية" });
+  if (!(await query("select 1 from products where id=$1 and status='active'", [parsed.data.productId])).rows[0]) return res.status(404).json({ message: "المنتج غير موجود" });
+  const by = stockBy(req);
+  const { rows } = await query<{ id: string }>("insert into stock_requests (product_id, quantity, notes, requested_by_username, requested_by_name) values ($1,$2,$3,$4,$5) returning id",
+    [parsed.data.productId, parsed.data.quantity, parsed.data.notes, by.username, by.name]);
+  await audit(req.user!, "STOCK_REQUEST_CREATED", "stock_requests", rows[0].id, undefined, parsed.data);
+  res.status(201).json({ id: rows[0].id, status: "pending" });
+});
+
+app.patch("/api/stock/requests/:id/approve", requireAuth, requireAppPermission("stock.fulfill", "ليس لديك صلاحية للرد على طلبات المخزن"), async (req, res) => {
+  const id = String(req.params.id);
+  if (!z.string().uuid().safeParse(id).success) return res.status(400).json({ message: "طلب غير صحيح" });
+  const by = stockBy(req);
+  const result = await tx(async (client) => {
+    const request = (await client.query("select r.*, p.product_name from stock_requests r join products p on p.id = r.product_id where r.id=$1 for update of r", [id])).rows[0];
+    if (!request) return { status: 404 as const };
+    if (request.status !== "pending") return { status: 409 as const, message: "تم الرد على هذا الطلب بالفعل" };
+    const updated = (await client.query("update products set quantity = quantity - $2::numeric where id=$1 and quantity >= $2::numeric returning quantity::float8 as quantity", [request.product_id, request.quantity])).rows[0];
+    if (!updated) {
+      const cur = (await client.query("select quantity::float8 as quantity from products where id=$1", [request.product_id])).rows[0];
+      return { status: 409 as const, message: `الكمية المتاحة ${cur?.quantity ?? 0} فقط` };
+    }
+    await client.query("update stock_requests set status='available', decided_by_name=$2, decided_at=now() where id=$1", [id, by.name]);
+    await client.query("insert into stock_movements (product_id, change, quantity_after, reason, note, request_id, by_user_id, by_name) values ($1,$2,$3,'request',$4,$7,$5,$6)",
+      [request.product_id, -Number(request.quantity), updated.quantity, `طلب ${request.requested_by_name}`, req.user!.id, by.name, id]);
+    return { status: 200 as const, request };
+  });
+  if (result.status === 404) return res.status(404).json({ message: "الطلب غير موجود" });
+  if (result.status === 409) return res.status(409).json({ message: result.message });
+  const r = result.request;
+  await audit(req.user!, "STOCK_REQUEST_APPROVED", "stock_requests", id, { status: "pending" }, { status: "available", quantity: Number(r.quantity) });
+  await privateNotice(r.requested_by_username, `stock:${id}:available`, "stock", "متوفر", `${r.product_name} (${Number(r.quantity)}) متوفر في المخزن`, "stock", id).catch(() => undefined);
+  res.json({ ok: true });
+});
+
+app.patch("/api/stock/requests/:id/reject", requireAuth, requireAppPermission("stock.fulfill", "ليس لديك صلاحية للرد على طلبات المخزن"), async (req, res) => {
+  const id = String(req.params.id);
+  if (!z.string().uuid().safeParse(id).success) return res.status(400).json({ message: "طلب غير صحيح" });
+  const parsed = stockRejectSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ message: "ملاحظة غير صحيحة" });
+  const { rows } = await query(`update stock_requests set status='rejected', decided_by_name=$2, decided_at=now(), decision_note=$3
+    where id=$1 and status='pending' returning requested_by_username, quantity::float8 as quantity, (select product_name from products where id=product_id) as product_name`, [id, stockBy(req).name, parsed.data.note]);
+  if (!rows[0]) return res.status(409).json({ message: "الطلب غير موجود أو تم الرد عليه" });
+  await audit(req.user!, "STOCK_REQUEST_REJECTED", "stock_requests", id, { status: "pending" }, { status: "rejected", note: parsed.data.note });
+  await privateNotice(String(rows[0].requested_by_username), `stock:${id}:rejected`, "stock", "تم رفض طلب المخزن", `${rows[0].product_name}${parsed.data.note ? ` · ${parsed.data.note}` : ""}`, "stock", id).catch(() => undefined);
+  res.json({ ok: true });
 });
 
 app.get("/api/notifications", requireAuth, async (req, res) => {
@@ -2972,8 +3084,8 @@ app.post("/api/products", requireAuth, requireRole("Master", "Helper", "Operator
   if (!parsed.success) return res.status(400).json({ message: "Invalid product", issues: parsed.error.issues });
   const product = parsed.data;
   const { rows } = await query<{ id: string }>(
-    `insert into products (product_name, details, logo_placement, default_quantity, default_price, quality, status, product_image, logo_image)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    `insert into products (product_name, details, logo_placement, default_quantity, default_price, quality, status, product_image, logo_image, unit)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce(nullif($10,''),'قطعة'))
      returning id`,
     [
       product.productName,
@@ -2985,6 +3097,7 @@ app.post("/api/products", requireAuth, requireRole("Master", "Helper", "Operator
       product.status,
       product.productImage,
       product.logoImage,
+      product.unit ?? "",
     ],
   );
   await audit(req.user!, "PRODUCT_CREATED", "products", rows[0].id, undefined, { ...product, productImage: "", logoImage: "" });
@@ -2998,7 +3111,7 @@ app.put("/api/products/:id", requireAuth, requireRole("Master", "Supervisor"), a
   const product = parsed.data;
   await query(
     `update products set product_name=$1, details=$2, logo_placement=$3, default_quantity=$4, default_price=$5,
-     quality=$6, status=$7, product_image=$8, logo_image=$9
+     quality=$6, status=$7, product_image=$8, logo_image=$9, unit=coalesce(nullif($11,''),unit)
      where id=$10`,
     [
       product.productName,
@@ -3011,6 +3124,7 @@ app.put("/api/products/:id", requireAuth, requireRole("Master", "Supervisor"), a
       product.productImage,
       product.logoImage,
       id,
+      product.unit ?? "",
     ],
   );
   await audit(req.user!, "PRODUCT_UPDATED", "products", id, undefined, { ...product, productImage: "", logoImage: "" });

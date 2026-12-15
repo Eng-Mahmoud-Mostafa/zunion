@@ -24,7 +24,7 @@ create table if not exists notifications (
 create index if not exists notifications_recipient_recent_idx on notifications (recipient_key, created_at desc);
 
 do $$ begin
-  create type user_role as enum ('Master', 'Helper', 'Worker', 'Finish', 'Operator', 'Supervisor', 'Finishing', 'Purchasing');
+  create type user_role as enum ('Master', 'Helper', 'Worker', 'Finish', 'Operator', 'Supervisor', 'Finishing', 'Purchasing', 'Storekeeper');
 exception when duplicate_object then null; end $$;
 
 -- Insurance for pre-existing partial enums. These are no-ops on a fresh run
@@ -36,6 +36,7 @@ alter type user_role add value if not exists 'Operator';
 alter type user_role add value if not exists 'Supervisor';
 alter type user_role add value if not exists 'Finishing';
 alter type user_role add value if not exists 'Purchasing';
+alter type user_role add value if not exists 'Storekeeper';
 
 do $$ begin
   create type order_status as enum (
@@ -569,11 +570,11 @@ with default_permissions(name, description, permissions) as (
     ('Helper', 'Order and customer helper access', array[
       'dashboard.view','orders.view','orders.create','orders.edit','orders.print',
       'customers.view','customers.create','customers.edit','customers.print',
-      'products.view','search.use','import.export'
+      'products.view','stock.view','search.use','import.export'
     ]::text[]),
     ('Operator', 'Operation team access - every module except Salaries and Daily Accounts', array[
       'dashboard.view','orders.view','orders.create','orders.edit','orders.print',
-      'purchases.view','purchases.create',
+      'purchases.view','purchases.create','stock.view','stock.request',
       'customers.view','customers.create','customers.edit','customers.print',
       'products.view','products.create','products.edit','products.print',
       'search.use',
@@ -583,7 +584,7 @@ with default_permissions(name, description, permissions) as (
     ]::text[]),
     ('Supervisor', 'Supervisor access - every module except Salaries, Daily Accounts, Customer Accounts and Finishing', array[
       'dashboard.view','orders.view','orders.create','orders.edit','orders.print',
-      'purchases.view','purchases.create',
+      'purchases.view','purchases.create','stock.view','stock.request',
       'products.view','products.create','products.edit','products.print',
       'search.use',
       'operation.view','operation.update','operation.upload','operation.print',
@@ -592,12 +593,15 @@ with default_permissions(name, description, permissions) as (
     ('Purchasing', 'مسؤول مشتريات - طلبات الشراء فقط', array[
       'purchases.view','purchases.fulfill'
     ]::text[]),
+    ('Storekeeper', 'مسؤول مخزن - تغيير الكميات وطلبات المخزن فقط', array[
+      'stock.view','stock.adjust','stock.fulfill'
+    ]::text[]),
     ('Finishing', 'Finishing team access - finishing only', array[
       'finishing.view','finishing.update','finishing.upload','finishing.print'
     ]::text[]),
     ('Worker', 'Worker access', array[
       'dashboard.view','orders.view','orders.edit','orders.print',
-      'products.view','operation.view','operation.update','operation.upload','operation.print'
+      'products.view','stock.view','operation.view','operation.update','operation.upload','operation.print'
     ]::text[]),
     ('Design', 'تصميم', array[]::text[]),
     ('Finish', 'Legacy finishing role', array[

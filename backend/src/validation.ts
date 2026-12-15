@@ -40,6 +40,7 @@ export const productSchema = z.object({
   defaultQuantity: z.coerce.number().int().min(1, "العدد يجب أن يكون 1 على الأقل").default(1),
   defaultPrice: z.coerce.number().min(0, "السعر لا يمكن أن يكون بالسالب").nullable().optional(),
   quality: z.string().optional().default(""),
+  unit: z.string().trim().max(30).optional(),
   status: z.enum(productStatuses, { message: "حالة المنتج غير صحيحة" }).default("active"),
   productImage: z.string().optional().default(""),
   logoImage: z.string().optional().default(""),

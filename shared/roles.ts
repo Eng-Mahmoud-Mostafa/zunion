@@ -6,6 +6,7 @@ export const rolePresentation = [
   ["Operator", "اداره عملاء"],
   ["Supervisor", "اشراف"],
   ["Purchasing", "مسؤول مشتريات"],
+  ["Storekeeper", "مسؤول مخزن"],
   ["Finishing", "تشطيب"],
   ["Worker", "طباعه"],
   ["Finish", "خياطه"],

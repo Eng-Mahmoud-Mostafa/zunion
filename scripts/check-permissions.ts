@@ -137,5 +137,11 @@ assertSetEqual("Purchasing permissions", roleDefaultPermissions.Purchasing, ["pu
 for (const role of ["Supervisor", "Operator"]) assert(roleDefaultPermissions[role].includes("purchases.create") && !roleDefaultPermissions[role].includes("purchases.fulfill"), `${role} writes requests but cannot close them`);
 for (const role of ["Helper", "Worker", "Finishing", "Finish", "Design"]) assert(!roleDefaultPermissions[role].some((k) => k.startsWith("purchases.")), `${role} has no purchases permission`);
 
+console.log("== 8. stock (المخزن) ==");
+assertSetEqual("Storekeeper permissions", roleDefaultPermissions.Storekeeper, ["stock.view", "stock.adjust", "stock.fulfill"]);
+for (const role of ["Supervisor", "Operator"]) assert(roleDefaultPermissions[role].includes("stock.request") && !roleDefaultPermissions[role].includes("stock.adjust") && !roleDefaultPermissions[role].includes("stock.fulfill"), `${role} requests stock but cannot change quantities`);
+for (const role of ["Helper", "Worker"]) assert(roleDefaultPermissions[role].includes("stock.view") && !roleDefaultPermissions[role].some((k) => ["stock.adjust", "stock.request", "stock.fulfill"].includes(k)), `${role} only views stock`);
+for (const role of ["Finishing", "Finish", "Purchasing"]) assert(!roleDefaultPermissions[role].some((k) => k.startsWith("stock.")), `${role} has no stock permission`);
+
 console.log("\n" + (failures === 0 ? "ALL PERMISSION CHECKS PASSED" : `${failures} CHECK(S) FAILED`));
 process.exit(failures === 0 ? 0 : 1);

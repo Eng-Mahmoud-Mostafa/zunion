@@ -96,6 +96,7 @@ import CustomerAccountsPage from "./components/CustomerAccountsPage";
 import { DraggableDialog } from "./components/DraggableDialog";
 import { PartySelect, activePartyNames } from "./components/PartyManager";
 import CustomerTracking from "./components/CustomerTracking";
+import StockPage from "./components/StockPage";
 import PurchasesPage from "./components/PurchasesPage";
 import SettingsPage, { type SettingsCapabilities } from "./components/SettingsPage";
 import { formatDateArabic, formatDateTimeCairo, formatDateTimeEnglish, formatMoney, formatNumber, normalizeDigitsToEnglish } from "./utils/formatters";
@@ -118,7 +119,7 @@ import { ORDER_TYPE_OPTIONS, isPrintingType, isSewingType } from "../shared/orde
 type OrderStatus = "جديد" | "في التشغيل" | "في التشطيب" | "جاهز" | "تم التسليم" | "مشكلة جودة" | "متأخر";
 type WorkflowStage = "أوردر جديد" | "يروح للتشغيل" | "التشغيل" | "يروح للتشطيب" | "التشطيب" | "الشغل جاهز" | "تم التسليم";
 type WorkStage = "new" | "operation" | "finishing" | "completed" | "cancelled";
-type View = "purchases" | "dashboard" | "orders" | "new" | "editOrder" | "drafts" | "draftEdit" | "addCustomer" | "addProduct" | "products" | "search" | "worker" | "machineDist" | "finish" | "print" | "sewing" | "archive" | "customers" | "customerAccounts" | "customerLedger" | "finance" | "reports" | "audit" | "import" | "attendance" | "alerts" | "settings" | "menu" | "image";
+type View = "stock" | "purchases" | "dashboard" | "orders" | "new" | "editOrder" | "drafts" | "draftEdit" | "addCustomer" | "addProduct" | "products" | "search" | "worker" | "machineDist" | "finish" | "print" | "sewing" | "archive" | "customers" | "customerAccounts" | "customerLedger" | "finance" | "reports" | "audit" | "import" | "attendance" | "alerts" | "settings" | "menu" | "image";
 type Role = string;
 type Session = { email: string; username?: string; fullName?: string; role: Role; expiresAt: string; loggedInAt: string; mustChangePassword?: boolean; tokenVersion?: number; permissions?: PermissionKey[] };
 type AppNotification = { id: string; kind: string; title: string; body: string; target_kind: string; target_id: string | null; created_at: string; read_at: string | null };
@@ -187,6 +188,7 @@ type Product = {
   defaultPrice?: number | null;
   defaultTotal?: number | null;
   quality?: string;
+  unit?: string;
   productImage?: string;
   logoImage?: string;
   productImageName?: string;
@@ -390,6 +392,12 @@ const permissionGroups: Array<{ group: string; permissions: Array<{ key: Permiss
     { key: "purchases.view", label: "طلبات الشراء", action: "عرض" },
     { key: "purchases.create", label: "طلبات الشراء", action: "كتابة طلب" },
     { key: "purchases.fulfill", label: "طلبات الشراء", action: "إقفال (تم + السعر)" },
+  ] },
+  { group: "المخزن", permissions: [
+    { key: "stock.view", label: "المخزن", action: "عرض" },
+    { key: "stock.request", label: "المخزن", action: "طلب منتج" },
+    { key: "stock.adjust", label: "كميات المخزن", action: "تغيير الكمية" },
+    { key: "stock.fulfill", label: "طلبات المخزن", action: "رد (متوفر/رفض)" },
   ] },
   { group: "المنتجات", permissions: [
     { key: "products.view", label: "بيانات المنتجات", action: "عرض" },
@@ -642,6 +650,7 @@ const routePermissions: Partial<Record<View, PermissionKey>> = {
   settings: "settings.view",
   alerts: "orders.view",
   purchases: "purchases.view",
+  stock: "stock.view",
 };
 
 function canAccessView(session: Session | null, view: View) {
@@ -1684,6 +1693,7 @@ function productFromApi(row: Record<string, unknown>): Product {
     defaultPrice: row.default_price === null || row.default_price === undefined ? null : Number(row.default_price),
     defaultTotal: row.default_total === null || row.default_total === undefined ? null : Number(row.default_total),
     quality: String(row.quality ?? ""),
+    unit: row.unit ? String(row.unit) : undefined,
     productImage: String(row.product_image ?? ""),
     logoImage: String(row.logo_image ?? ""),
     created_at: String(row.created_at ?? new Date().toISOString()),
@@ -1699,6 +1709,7 @@ function productToApi(product: Product) {
     defaultQuantity: normalized.defaultQuantity || 1,
     defaultPrice: normalized.defaultPrice ?? normalized.price ?? null,
     quality: normalized.quality || "",
+    unit: normalized.unit?.trim() || undefined,
     status: normalized.status || (normalized.active === false ? "inactive" : "active"),
     productImage: normalized.productImage || "",
     logoImage: normalized.logoImage || "",
@@ -1736,7 +1747,7 @@ function useOrders(session: Session | null) {
 
   async function refreshOrders() {
     if (!session) return;
-    if (session.role === "Purchasing") return;
+    if (session.role === "Purchasing" || session.role === "Storekeeper") return;
     const request=++refreshGeneration.current;
     try {
       const result = await backendJson<{ orders: Record<string, unknown>[] }>("/api/orders");
@@ -1880,7 +1891,7 @@ function useCustomers(session: Session | null) {
 
   async function refreshCustomers() {
     if (!session) return;
-    if (session.role === "Purchasing") return;
+    if (session.role === "Purchasing" || session.role === "Storekeeper") return;
     try {
       const result = await backendJson<{ customers: Record<string, unknown>[] }>("/api/customers");
       setLocalCustomers(result.customers.map(customerFromApi));
@@ -9087,6 +9098,7 @@ function ProductManagerPage({ products, setProducts, session }: { products: Prod
           <div className="form-grid product-form-grid">
             <label>اسم المنتج<input value={form.name} onChange={(event) => setProduct("name", event.target.value)} /><ErrorText message={errors.name} /></label>
             <label>التفاصيل<input value={form.details} onChange={(event) => setProduct("details", event.target.value)} /></label>
+            <label>الوحدة<input value={form.unit || ""} placeholder="قطعة" maxLength={30} onChange={(event) => setProduct("unit", event.target.value)} /></label>
             <label>الحالة<select value={form.status || "active"} onChange={(event) => setProduct("status", event.target.value as Product["status"])}><option value="active">نشط</option><option value="inactive">غير نشط</option></select><ErrorText message={errors.status} /></label>
             <div className="product-image-field">
               <ImageInputWithClipboard
@@ -9498,7 +9510,7 @@ function Sidebar({ items, activeView, drawerOpen, onSelect, onLogout, logoutBusy
   );
 }
 
-const knownViews: View[] = ["dashboard", "orders", "new", "editOrder", "drafts", "draftEdit", "addCustomer", "addProduct", "products", "search", "worker", "machineDist", "finish", "print", "sewing", "archive", "customers", "customerAccounts", "customerLedger", "finance", "reports", "audit", "import", "attendance", "alerts", "purchases", "settings", "menu"];
+const knownViews: View[] = ["dashboard", "orders", "new", "editOrder", "drafts", "draftEdit", "addCustomer", "addProduct", "products", "search", "worker", "machineDist", "finish", "print", "sewing", "archive", "customers", "customerAccounts", "customerLedger", "finance", "reports", "audit", "import", "attendance", "alerts", "purchases", "stock", "settings", "menu"];
 
 type ShellTab = { id: string; view: View; recordId?: string; label: string };
 
@@ -9530,6 +9542,7 @@ const TAB_META: Record<View, { label: string; icon: LucideIcon }> = {
   alerts: { label: "تنبيهات التسليم", icon: Bell },
   settings: { label: "الإعدادات", icon: Settings },
   purchases: { label: "قسم مشتريات", icon: ShoppingBag },
+  stock: { label: "المخزون والطلبات", icon: PackagePlus },
   menu: { label: "القائمة", icon: LayoutGrid },
   image: { label: "عرض الصورة", icon: Image },
 };
@@ -10143,8 +10156,6 @@ function ZunionApp() {
           { id: "new", label: "اوردر جديد", visible: true, icon: FilePlus },
           { id: "drafts", label: "حفظ مؤقت", visible: true, icon: Clock },
           { id: "addCustomer", label: "إضافة عميل", visible: true, icon: UserPlus },
-          { id: "addProduct", label: "إضافة منتج", visible: true, icon: PackagePlus },
-          { id: "products", label: "المنتجات", visible: true, icon: ShoppingBag },
           { id: "orders", label: "متابعة أوردرات", visible: true, icon: ClipboardList },
         ],
       },
@@ -10158,6 +10169,14 @@ function ZunionApp() {
         ],
       },
       { id: "finish", label: "التشطيب", visible: true, icon: Wrench },
+      {
+        id: "warehouse", label: "المخزن", visible: true, icon: PackagePlus,
+        children: [
+          { id: "stock", label: "المخزون والطلبات", visible: true, icon: ClipboardList },
+          { id: "products", label: "المنتجات", visible: true, icon: ShoppingBag },
+          { id: "addProduct", label: "إضافة منتج", visible: true, icon: PackagePlus },
+        ],
+      },
       { id: "purchases", label: "قسم مشتريات", visible: true, icon: ShoppingBag },
       {
         id: "customers", label: "العملاء", visible: true, icon: Users,
@@ -10193,6 +10212,7 @@ function ZunionApp() {
       if (notice.target_kind === "operation" && canAccessView(session, "worker")) openView("worker");
       else if (notice.target_kind === "finishing" && canAccessView(session, "finish")) openView("finish");
       else if (notice.target_kind === "finance" && canAccessView(session, "finance")) openView("finance");
+      else if (notice.target_kind === "stock" && canAccessView(session, "stock")) openView("stock");
       else if (notice.target_kind === "order" && notice.target_id && canAccessView(session, "editOrder")) {
         const payload = await backendJson<{ order: Record<string, unknown> }>(`/api/orders/${encodeURIComponent(notice.target_id)}`);
         openOrderDetails(notice.target_id, orderFromApi(payload.order));
@@ -10371,6 +10391,8 @@ function ZunionApp() {
             onAudit={(action, entityType, entityId, oldValue, newValue) => addAudit(session, action, entityType, entityId, oldValue, newValue)}
           />
         );
+      case "stock":
+        return <StockPage canAdjust={hasPermission(session, "stock.adjust")} canRequest={hasPermission(session, "stock.request")} canAnswer={hasPermission(session, "stock.fulfill")} request={backendJson} />;
       case "purchases":
         return <PurchasesPage canCreate={hasPermission(session, "purchases.create")} canFulfill={hasPermission(session, "purchases.fulfill")} request={backendJson} />;
       case "alerts":

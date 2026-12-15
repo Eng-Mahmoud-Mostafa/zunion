@@ -137,6 +137,12 @@ export async function financeChanged(eventKey: string, title: string, body: stri
   await publish("finance", eventKey, title, body, "finance", targetId);
 }
 
+/** A private notice for one user (e.g. a stock request answer). Only its recipient ever reads it. */
+export async function privateNotice(username: string, eventKey: string, kind: string, title: string, body: string, targetKind: string, targetId: string | null) {
+  await query(`insert into notifications (recipient_key, event_key, kind, title, body, target_kind, target_id)
+    values ($1,$2,$3,$4,$5,$6,$7) on conflict (recipient_key, event_key) do nothing`, [key(username), eventKey, kind, title, body, targetKind, targetId]);
+}
+
 async function viewer(username: string) {
   const { profiles, rolePermissions } = await directory();
   const profile = profiles.find((row) => key(row.username) === key(username));
@@ -145,12 +151,13 @@ async function viewer(username: string) {
 
 /** Filters notices to those still visible, loading all referenced orders in one query. */
 async function readableOnly(notices: Notice[], profile: Profile, permissions: Set<string>): Promise<Notice[]> {
-  const ids = [...new Set(notices.filter((notice) => notice.kind !== "finance" && notice.target_id).map((notice) => notice.target_id as string))];
+  const ids = [...new Set(notices.filter((notice) => notice.kind !== "finance" && notice.kind !== "stock" && notice.target_id).map((notice) => notice.target_id as string))];
   const orders = ids.length ? (await query<OrderRecord>(`select id, order_number, work_stage, status, draft, created_by, worker_name,
     sewing_worker, printing_worker, finishing_worker, operation_workers, operation_supervisors from orders where id::text=any($1::text[])`, [ids])).rows : [];
   const byId = new Map(orders.map((order) => [String(order.id), order]));
   return notices.filter((notice) => {
     if (notice.kind === "finance") return canReceive("finance", profile, permissions);
+    if (notice.kind === "stock") return profile.is_active && permissions.has("stock.view");
     const order = notice.target_id ? byId.get(notice.target_id) : undefined;
     return Boolean(order && canReceive(notice.kind, profile, permissions, order));
   });

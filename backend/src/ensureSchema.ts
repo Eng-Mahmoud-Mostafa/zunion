@@ -3,6 +3,7 @@ import { ORDER_CREATOR_DDL } from "./creatorNames.js";
 import { SESSION_REVOCATION_DDL } from "./sessionRevocation.js";
 import { WORKER_PROFILE_DDL } from "./workerProfile.js";
 import { PURCHASES_DDL } from "./purchases.js";
+import { STOCK_DDL } from "./stock.js";
 import { WHATSAPP_DDL } from "./whatsapp.js";
 import { reconcileMachineAssignments } from "./machines.js";
 import { MACHINE_SLOT_DDL } from "./machineAssignments.js";
@@ -608,6 +609,7 @@ export async function ensureSchema(log: (msg: string) => void = console.log) {
     await query(PRODUCTION_DDL);
     await query(MACHINE_SLOT_DDL);
     await guarded(() => query(PURCHASES_DDL), log, "purchase requests");
+    await guarded(() => query(STOCK_DDL), log, "stock");
     await reconcileMachineAssignments(log, false);
     await reloadPostgrestSchema(log);
     if (stamp && failedSteps === failedBefore) {
