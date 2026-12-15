@@ -9,6 +9,7 @@
     "check:order-account-posting": "node scripts/check-order-account-posting.mjs",
     "check:order-open-permission": "node scripts/check-order-open-permission.mjs",
     "check:purchases": "node scripts/check-purchases.mjs",
+    "check:attendance-payroll": "node scripts/check-attendance-payroll.mjs",
     "check:stock": "node scripts/check-stock.mjs",
     "check:order-type-routing": "node scripts/check-order-type-routing.mjs",
     "check:account-ledger-ui": "node scripts/verify-customer-ledger.mjs",

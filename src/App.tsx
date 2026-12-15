@@ -8062,8 +8062,38 @@ type AttendanceAnalysis = {
   existingEmployees: number;
   ambiguousEmployees: number;
 };
-type AttendanceImportSummary = AttendanceAnalysis & { createdEmployees: number; insertedPunches: number; duplicatePunches: number; skippedAmbiguousPunches: number };
-type AttendanceEmployeeTotals = { id: string; code: string | null; name: string; active: boolean; first_seen: string | null; worked_days: number; worked_hours: number; first_day: string | null; last_day: string | null };
+type AttendanceImportSummary = AttendanceAnalysis & { createdEmployees: number; insertedPunches: number; duplicatePunches: number; skippedAmbiguousPunches: number; unsetPayEmployees?: number };
+type AttendanceEmployeeTotals = { id: string; code: string | null; name: string; active: boolean; first_seen: string | null; worked_days: number; worked_hours: number; first_day: string | null; last_day: string | null; pay_method?: PayMethod | null; pay_rate?: string | number | null };
+type PayMethod = "hourly" | "daily" | "monthly";
+const payMethodLabels: Record<PayMethod, string> = { hourly: "بالساعة", daily: "باليوم", monthly: "بالشهر" };
+const payRateLabels: Record<PayMethod, string> = { hourly: "سعر الساعة", daily: "سعر اليوم", monthly: "الراتب الشهري" };
+type PayrollRow = { id: string; code: string | null; name: string; payMethod: PayMethod | null; payRate: number | null; days: number; hours: number; incompleteDays: number; amount: number | null };
+
+function PayEditor({ method, rate, onSave, submitLabel, extra }: { method: PayMethod | ""; rate: string; onSave: (method: PayMethod, rate: number) => Promise<void>; submitLabel: string; extra?: React.ReactNode }) {
+  const [m, setM] = useState<PayMethod | "">(method);
+  const [r, setR] = useState(rate);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    if (!m) { setErr("اختر طريقة الحساب"); return; }
+    const n = Number(r);
+    if (r.trim() === "" || !Number.isFinite(n) || n < 0) { setErr("أدخل السعر"); return; }
+    setBusy(true); setErr("");
+    try { await onSave(m, n); } catch (e) { setErr(e instanceof Error ? e.message : "تعذر الحفظ"); } finally { setBusy(false); }
+  }
+  return (
+    <span className="attendance-pay-editor">
+      {extra}
+      <select value={m} onChange={(e) => setM(e.target.value as PayMethod | "")}>
+        <option value="">طريقة الحساب…</option>
+        {(Object.keys(payMethodLabels) as PayMethod[]).map((k) => <option key={k} value={k}>{payMethodLabels[k]}</option>)}
+      </select>
+      <input type="number" min="0" step="0.01" value={r} placeholder={m ? payRateLabels[m] : "السعر"} onChange={(e) => setR(e.target.value)} />
+      <button type="button" className="primary-btn nf-btn" disabled={busy} onClick={() => void submit()}>{submitLabel}</button>
+      {err && <span className="tab-confirm-error">{err}</span>}
+    </span>
+  );
+}
 
 /** Normalize a header cell for fuzzy column matching (handles diacritics + alef forms). */
 function normalizeAttendanceHeader(value: unknown): string {
@@ -8115,6 +8145,71 @@ function attendanceStatusLabel(status: "new" | "existing" | "ambiguous") {
   return status === "new" ? "جديد" : status === "ambiguous" ? "غير محدد" : "موجود";
 }
 
+function AddEmployeeForm({ onAdded }: { onAdded: () => void }) {
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [nonce, setNonce] = useState(0);
+  return (
+    <div className="attendance-add-employee">
+      <input value={name} placeholder="اسم الموظف" onChange={(e) => setName(e.target.value)} />
+      <input value={code} placeholder="كود البصمة (اختياري)" onChange={(e) => setCode(e.target.value)} />
+      <PayEditor key={nonce} method="" rate="" submitLabel="إضافة"
+        onSave={async (m, r) => {
+          if (!name.trim()) throw new Error("اكتب اسم الموظف");
+          await backendJson("/api/attendance/employees", { method: "POST", body: JSON.stringify({ name: name.trim(), code: code.trim(), payMethod: m, payRate: r }) });
+          setName(""); setCode(""); setNonce((n) => n + 1); onAdded();
+        }} />
+    </div>
+  );
+}
+
+function PayrollSheet({ months, version }: { months: string[]; version: number }) {
+  const [month, setMonth] = useState("");
+  const [data, setData] = useState<{ employees: PayrollRow[]; total: number; unsetCount: number } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { if (!month && months.length) setMonth(months[0]); }, [months, month]);
+  useEffect(() => {
+    if (!month) return;
+    backendJson<{ employees: PayrollRow[]; total: number; unsetCount: number }>(`/api/attendance/payroll?month=${encodeURIComponent(month)}`)
+      .then((d) => { setData(d); setError(""); })
+      .catch((e) => setError(e instanceof Error ? e.message : "تعذر تحميل كشف المرتبات"));
+  }, [month, version]);
+  return (
+    <section className="panel">
+      <div className="attendance-totals-head">
+        <h3>كشف المرتبات</h3>
+        <label className="attendance-month-select">
+          <span>الشهر</span>
+          <select value={month} onChange={(e) => setMonth(e.target.value)}>
+            {months.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </label>
+      </div>
+      {error && <p className="tab-confirm-error">{error}</p>}
+      {data && data.unsetCount > 0 && <p className="attendance-warn">⚠ {formatNumber(data.unsetCount)} موظف بلا طريقة حساب (غير محتسبين في الإجمالي).</p>}
+      <div className="table-wrap accounts-table">
+        <table>
+          <thead><tr><th>الموظف</th><th>طريقة الحساب</th><th>السعر</th><th>الأيام</th><th>الساعات</th><th>المبلغ</th></tr></thead>
+          <tbody>
+            {!data?.employees.length && <tr><td colSpan={6} className="muted" style={{ textAlign: "center" }}>لا توجد بيانات لهذا الشهر.</td></tr>}
+            {data?.employees.map((e) => (
+              <tr key={e.id}>
+                <td>{e.name || e.code || "—"}{e.incompleteDays > 0 && <span className="attendance-warn"> ({formatNumber(e.incompleteDays)} بصمة ناقصة)</span>}</td>
+                <td>{e.payMethod ? payMethodLabels[e.payMethod] : <span className="attendance-badge attendance-badge-ambiguous">غير محدد</span>}</td>
+                <td>{e.payRate == null ? "—" : formatNumber(e.payRate)}</td>
+                <td>{formatNumber(e.days)}</td>
+                <td>{formatNumber(e.hours)}</td>
+                <td>{e.amount == null ? "—" : formatNumber(e.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+          {data && data.employees.length > 0 && <tfoot><tr><td colSpan={5}><strong>الإجمالي</strong></td><td><strong>{formatNumber(data.total)}</strong></td></tr></tfoot>}
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function AttendancePage({ session }: { session: Session }) {
   const [rows, setRows] = useState<AttendanceRawRow[] | null>(null);
   const [fileName, setFileName] = useState("");
@@ -8128,6 +8223,9 @@ function AttendancePage({ session }: { session: Session }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const canImport = hasPermission(session, "import.export");
+  const canSalaries = hasPermission(session, "salaries.view");
+  const [payVersion, setPayVersion] = useState(0);
+  const unsetPay = totals.filter((t) => !t.pay_method).length;
 
   const loadTotals = useCallback((selected: string) => {
     backendJson<{ employees: AttendanceEmployeeTotals[]; months: string[] }>(`/api/attendance/employees${selected ? `?month=${encodeURIComponent(selected)}` : ""}`)
@@ -8201,6 +8299,8 @@ function AttendancePage({ session }: { session: Session }) {
             {" "}{formatNumber(summary.duplicatePunches)} حركة مكررة تم تجاهلها
             {summary.skippedAmbiguousPunches > 0 && <>، {formatNumber(summary.skippedAmbiguousPunches)} حركة لأسماء غير محددة لم تُضف</>}.
             {summary.months.length > 0 && <> الأشهر: {summary.months.join("، ")}.</>}
+            {canSalaries && <> تم احتساب المرتبات تلقائياً في كشف المرتبات بالأسفل.</>}
+            {canSalaries && (summary.unsetPayEmployees ?? 0) > 0 && <strong className="attendance-warn"> حدّد طريقة الحساب لـ {formatNumber(summary.unsetPayEmployees ?? 0)} موظف.</strong>}
           </div>
         )}
       </section>
@@ -8250,9 +8350,21 @@ function AttendancePage({ session }: { session: Session }) {
         </section>
       )}
 
+      {canSalaries && canImport && (
+        <section className="panel">
+          <h3>إضافة موظف</h3>
+          <AddEmployeeForm onAdded={() => { loadTotals(month); setPayVersion((v) => v + 1); }} />
+        </section>
+      )}
+
+      {canSalaries && (
+        <PayrollSheet months={months} version={payVersion} />
+      )}
+
       <section className="panel">
         <div className="attendance-totals-head">
           <h3>سجل الموظفين وأيام/ساعات العمل</h3>
+          {canSalaries && unsetPay > 0 && <span className="attendance-warn">⚠ {formatNumber(unsetPay)} موظف بدون طريقة حساب — لن يُحسب لهم مرتب حتى تحددها</span>}
           <label className="attendance-month-select">
             <span>الشهر</span>
             <select value={month} onChange={(e) => setMonth(e.target.value)}>
@@ -8263,9 +8375,9 @@ function AttendancePage({ session }: { session: Session }) {
         </div>
         <div className="table-wrap accounts-table">
           <table>
-            <thead><tr><th>كود البصمة</th><th>الاسم</th><th>أيام العمل</th><th>ساعات العمل</th><th>أول يوم</th><th>آخر يوم</th></tr></thead>
+            <thead><tr><th>كود البصمة</th><th>الاسم</th><th>أيام العمل</th><th>ساعات العمل</th><th>أول يوم</th><th>آخر يوم</th>{canSalaries && <th>طريقة الحساب</th>}</tr></thead>
             <tbody>
-              {totals.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: "center" }}>لا توجد بيانات حضور بعد.</td></tr>}
+              {totals.length === 0 && <tr><td colSpan={canSalaries ? 7 : 6} className="muted" style={{ textAlign: "center" }}>لا توجد بيانات حضور بعد.</td></tr>}
               {totals.map((emp) => (
                 <tr key={emp.id}>
                   <td>{emp.code || "—"}</td>
@@ -8274,6 +8386,13 @@ function AttendancePage({ session }: { session: Session }) {
                   <td>{formatNumber(Math.round(Number(emp.worked_hours) * 100) / 100)}</td>
                   <td>{emp.first_day || "—"}</td>
                   <td>{emp.last_day || "—"}</td>
+                  {canSalaries && (
+                    <td>
+                      {!emp.pay_method && <span className="attendance-badge attendance-badge-ambiguous">غير محدد</span>}
+                      <PayEditor key={`${emp.id}-${emp.pay_method}-${emp.pay_rate}`} method={emp.pay_method ?? ""} rate={emp.pay_rate == null ? "" : String(Number(emp.pay_rate))} submitLabel="حفظ"
+                        onSave={async (m, r) => { await backendJson(`/api/attendance/employees/${emp.id}/pay`, { method: "PATCH", body: JSON.stringify({ payMethod: m, payRate: r }) }); loadTotals(month); setPayVersion((v) => v + 1); }} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

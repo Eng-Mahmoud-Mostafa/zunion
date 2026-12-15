@@ -19,8 +19,8 @@ import { config, type UserRole } from "./config.js";
 import { query, tx } from "./db.js";
 import { appSessionLive, audit, hashSecret, nextTokenVersion, otpCode, randomToken, requireAuth, requireRole, signAppSession, verifyAppSession, type AppSession } from "./security.js";
 import { sendVerificationEmail } from "./email.js";
-import { attendanceImportSchema, customerSchema, customerTransactionSchema, customerTransactionUpdateSchema, finishingSchema, machineAssignmentSchema, machineCreateSchema, machineMoveSchema, machineReorderSchema, machineSchema, machineUpdateSchema, orderSchema, partyCreateSchema, partyUpdateSchema, printingSchema, problemSchema, productSchema, sewingSchema, staffSchema, statusSchema, workerCreateSchema, workerSchema, workerUpdateSchema } from "./validation.js";
-import { analyzeImport, applyImport, type ExistingEmployee } from "./attendance.js";
+import { attendanceEmployeeCreateSchema, attendanceImportSchema, attendancePaySchema, customerSchema, customerTransactionSchema, customerTransactionUpdateSchema, finishingSchema, machineAssignmentSchema, machineCreateSchema, machineMoveSchema, machineReorderSchema, machineSchema, machineUpdateSchema, orderSchema, partyCreateSchema, partyUpdateSchema, printingSchema, problemSchema, productSchema, sewingSchema, staffSchema, statusSchema, workerCreateSchema, workerSchema, workerUpdateSchema } from "./validation.js";
+import { analyzeImport, applyImport, computePay, normalizeName, type ExistingEmployee, type PayMethod } from "./attendance.js";
 import { ensureCustomer, loadOrder, nextOrderNumber } from "./orders.js";
 import { ORDER_EDIT_SUMMARY_JOIN, ORDER_EDIT_SUMMARY_SELECT, diffOrder, loadOrderHistory, queryWithEditSummary, recordOrderEdit } from "./orderEdits.js";
 import { machineDistributionSnapshot, appendMachineAssignment, loadMachineAssignment, moveMachineAssignment, reorderMachineAssignments, removeMachineAssignment } from "./machineAssignments.js";
@@ -2261,7 +2261,7 @@ async function attendanceTotals(month?: string) {
   let monthFilter = "";
   if (month) { params.push(month); monthFilter = `where p.work_month = $1`; }
   const { rows } = await query(
-    `select e.id, e.code, e.name, e.active, e.first_seen,
+    `select e.id, e.code, e.name, e.active, e.first_seen, e.pay_method, e.pay_rate,
             coalesce(t.worked_days, 0) as worked_days,
             coalesce(round(t.worked_hours::numeric, 2), 0) as worked_hours,
             t.first_day, t.last_day
@@ -2304,16 +2304,91 @@ app.post("/api/attendance/import", requireAuth, requireRole(...ATTENDANCE_ROLES)
     duplicatePunches: summary.duplicatePunches,
     months: summary.months,
   });
-  res.json(summary);
+  const unset = appSessionHasPermission(loadAppSessionCookie(req), "salaries.view")
+    ? Number((await query("select count(*) as n from attendance_employees where pay_method is null or pay_rate is null")).rows[0].n)
+    : undefined;
+  res.json({ ...summary, unsetPayEmployees: unset });
 });
 
 app.get("/api/attendance/employees", requireAuth, async (req, res) => {
   const month = typeof req.query.month === "string" && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : undefined;
   const totals = await attendanceTotals(month);
+  const canSeePay = appSessionHasPermission(loadAppSessionCookie(req), "salaries.view");
+  if (!canSeePay) for (const t of totals) { delete (t as Record<string, unknown>).pay_method; delete (t as Record<string, unknown>).pay_rate; }
   const monthsResult = await query<{ work_month: string }>(
     "select distinct work_month from attendance_punches where work_month <> '' order by work_month desc",
   );
   res.json({ employees: totals, months: monthsResult.rows.map((r) => r.work_month), month: month ?? null });
+});
+
+// المرتبات: pay method/rate and payroll are salary data → salaries.view only.
+const requireSalaries = requireAppPermission("salaries.view", "ليست لديك صلاحية عرض المرتبات");
+
+app.post("/api/attendance/employees", requireAuth, requireRole(...ATTENDANCE_ROLES), requireSalaries, async (req, res) => {
+  const parsed = attendanceEmployeeCreateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اختر طريقة الحساب وأدخل السعر", issues: parsed.error.issues });
+  const { name, code, payMethod, payRate } = parsed.data;
+  try {
+    const { rows } = await query(
+      `insert into attendance_employees (code, name, normalized_name, pay_method, pay_rate)
+       values ($1,$2,$3,$4,$5) returning id, code, name, pay_method, pay_rate`,
+      [code || null, name, normalizeName(name), payMethod, payRate],
+    );
+    await audit(req.user!, "ATTENDANCE_EMPLOYEE_CREATED", "attendance_employees", rows[0].id, undefined, { name, payMethod });
+    res.status(201).json({ employee: rows[0] });
+  } catch (error) {
+    if ((error as { code?: string }).code === "23505") return res.status(409).json({ message: "كود البصمة مستخدم لموظف آخر" });
+    throw error;
+  }
+});
+
+app.patch("/api/attendance/employees/:id/pay", requireAuth, requireRole(...ATTENDANCE_ROLES), requireSalaries, async (req, res) => {
+  const id = param(req.params.id);
+  if (!z.string().uuid().safeParse(id).success) return res.status(400).json({ message: "Invalid employee" });
+  const parsed = attendancePaySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اختر طريقة الحساب وأدخل السعر", issues: parsed.error.issues });
+  const before = (await query("select pay_method, pay_rate from attendance_employees where id=$1", [id])).rows[0];
+  if (!before) return res.status(404).json({ message: "Employee not found" });
+  const { rows } = await query(
+    "update attendance_employees set pay_method=$2, pay_rate=$3, updated_at=now() where id=$1 returning id, pay_method, pay_rate",
+    [id, parsed.data.payMethod, parsed.data.payRate],
+  );
+  await audit(req.user!, "ATTENDANCE_PAY_UPDATED", "attendance_employees", id, before, rows[0]);
+  res.json({ employee: rows[0] });
+});
+
+app.get("/api/attendance/payroll", requireAuth, requireSalaries, async (req, res) => {
+  const month = typeof req.query.month === "string" && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : "";
+  if (!month) return res.status(400).json({ message: "اختر الشهر" });
+  const { rows } = await query<{ id: string; code: string | null; name: string; pay_method: PayMethod | null; pay_rate: string | null; worked_days: string; worked_hours: string; incomplete_days: string }>(
+    `select e.id, e.code, e.name, e.pay_method, e.pay_rate,
+            count(*) as worked_days,
+            coalesce(sum(d.hours),0) as worked_hours,
+            count(*) filter (where d.punches < 2) as incomplete_days
+     from attendance_employees e
+     join (
+       select p.employee_id, p.work_date, count(*) as punches,
+              case when count(*) < 2 then 0
+                   else extract(epoch from (max(p.punched_at) - min(p.punched_at))) / 3600.0 end as hours
+       from attendance_punches p
+       where p.work_month = $1
+       group by p.employee_id, p.work_date
+     ) d on d.employee_id = e.id
+     group by e.id, e.code, e.name, e.pay_method, e.pay_rate
+     order by e.code is null, e.code, e.name`,
+    [month],
+  );
+  let total = 0;
+  let unsetCount = 0;
+  const employees = rows.map((r) => {
+    const days = Number(r.worked_days);
+    const hours = Math.round(Number(r.worked_hours) * 100) / 100;
+    const rate = r.pay_rate === null ? null : Number(r.pay_rate);
+    const amount = computePay(r.pay_method, rate, days, hours);
+    if (amount === null) unsetCount += 1; else total += amount;
+    return { id: r.id, code: r.code, name: r.name, payMethod: r.pay_method, payRate: rate, days, hours, incompleteDays: Number(r.incomplete_days), amount };
+  });
+  res.json({ month, employees, total: Math.round(total * 100) / 100, unsetCount });
 });
 
 app.patch("/api/orders/:id/status", requireAuth, async (req, res) => {

@@ -10788,3 +10788,7 @@ a.cl-pill.red:hover { background: #b80f19; }
   :root { --ui-scale: 0.75; }
   html { zoom: 0.75; }
 }
+
+.attendance-pay-editor{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.attendance-pay-editor input{width:110px}
+.attendance-add-employee{display:flex;gap:8px;flex-wrap:wrap;align-items:center}

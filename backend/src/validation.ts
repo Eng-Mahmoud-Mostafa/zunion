@@ -149,6 +149,16 @@ export const attendanceImportSchema = z.object({
   })).max(50000),
 });
 
+export const payMethodSchema = z.enum(["hourly", "daily", "monthly"]);
+export const attendancePaySchema = z.object({
+  payMethod: payMethodSchema,
+  payRate: z.coerce.number().min(0).max(10_000_000),
+});
+export const attendanceEmployeeCreateSchema = attendancePaySchema.extend({
+  name: z.string().trim().min(1).max(200),
+  code: z.string().trim().max(50).optional().default(""),
+});
+
 export const statusSchema = z.object({
   status: z.enum(orderStatuses),
   workStage: z.enum(workStages).optional(),

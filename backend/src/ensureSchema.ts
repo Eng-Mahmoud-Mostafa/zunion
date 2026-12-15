@@ -327,7 +327,9 @@ async function syncAttendanceTables(log: (msg: string) => void) {
     );
     create unique index if not exists attendance_punches_uniq on attendance_punches (employee_id, punched_at, movement);
     create index if not exists attendance_punches_emp_month_idx on attendance_punches (employee_id, work_month);
-    create index if not exists attendance_punches_date_idx on attendance_punches (work_date);`),
+    create index if not exists attendance_punches_date_idx on attendance_punches (work_date);
+    alter table attendance_employees add column if not exists pay_method text check (pay_method in ('hourly','daily','monthly'));
+    alter table attendance_employees add column if not exists pay_rate numeric(12,2) check (pay_rate is null or pay_rate >= 0);`),
     log,
     "attendance tables drift",
   );

@@ -265,3 +265,24 @@ export async function applyImport(client: PoolClient, rows: AttendanceRawRow[]):
     skippedAmbiguousPunches,
   };
 }
+
+/**
+ * Payroll rules (الحضور والانصراف → المرتبات). Payroll is DERIVED from the stored
+ * punches on every read, never stored, so re-importing a sheet cannot double it.
+ *  - A "worked day" is any calendar day with at least one punch.
+ *  - Hours of a day = last punch − first punch. A day with a single punch
+ *    (دخول بلا خروج / بصمة ناقصة) has 0 hours and is reported as incomplete.
+ *  - hourly  = worked hours × hourly rate (incomplete days add 0 hours).
+ *  - daily   = worked days × daily rate (incomplete days still count as a day).
+ *  - monthly = the monthly salary once, if the employee has any attendance in
+ *    the month; no deduction for absence or half days.
+ */
+export type PayMethod = "hourly" | "daily" | "monthly";
+
+export function computePay(method: PayMethod | null, rate: number | null, days: number, hours: number): number | null {
+  if (!method || rate === null || !Number.isFinite(rate)) return null;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  if (method === "hourly") return round(hours * rate);
+  if (method === "daily") return round(days * rate);
+  return days > 0 ? round(rate) : 0;
+}
