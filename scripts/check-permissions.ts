@@ -83,7 +83,8 @@ assert(hasNone("Supervisor", supervisorDenied), `Supervisor denied ${supervisorD
 console.log("== 5b. orders.open: open one order from the production screens, view only ==");
 assert(isPermissionKey("orders.open"), "orders.open is a known permission");
 assert(roleDefaultPermissions.Supervisor.includes("orders.open"), "Supervisor can open an order from the production screens");
-assert(!roleDefaultPermissions.Finishing.includes("orders.open"), "Finishing does not get it by default");
+assert(!roleDefaultPermissions.Finishing.includes("orders.open") && !roleDefaultPermissions.Finishing.includes("orders.openFinishing"), "Finishing does not get them by default");
+assert(isPermissionKey("orders.openFinishing"), "orders.openFinishing is a known permission");
 
 console.log("== 6. Finishing (Finishing 1-2): finishing ONLY ==");
 assertSetEqual("Finishing permissions", roleDefaultPermissions.Finishing, [

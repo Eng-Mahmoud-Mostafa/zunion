@@ -662,8 +662,9 @@ async function canReadOrderRecord(req: express.Request, order: { id?: unknown; w
   }
   if (session.role === "Finish" || session.role === "Finishing") return stage === "finishing" && appSessionHasPermission(session, "finishing.view");
   return appSessionHasPermission(session, "orders.view")
-    // «orders.open»: read one order that is in production from the operation/finishing screens, without the full orders list.
-    || ((stage === "operation" || stage === "finishing") && appSessionHasPermission(session, "orders.open"))
+    // «orders.open» / «orders.openFinishing»: read one order from the التشغيل / التشطيب screens, without the full orders list.
+    || (stage === "operation" && appSessionHasPermission(session, "orders.open"))
+    || (stage === "finishing" && appSessionHasPermission(session, "orders.openFinishing"))
     || (stage === "operation" && appSessionHasPermission(session, "operation.view"))
     || (stage === "finishing" && appSessionHasPermission(session, "finishing.view"));
 }

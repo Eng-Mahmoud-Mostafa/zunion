@@ -29,6 +29,8 @@ try{
  const master=await mkUser('m','Master',{});
  // Supervisor with «orders.open» but WITHOUT «orders.view»; and one with neither.
  const withOpen=await mkUser('s1','Supervisor',{allow:['orders.open'],deny:['orders.view']});
+
+ const withFinishing=await mkUser('s3','Supervisor',{allow:['orders.openFinishing'],deny:['orders.view','orders.open','operation.view','finishing.view']});
  const without=await mkUser('s2','Supervisor',{allow:[],deny:['orders.view','orders.open']});
  await db.exec("insert into parties(name,position,active) values('أحمد',1,true)");
  const pid=(await db.query("select id from parties where name='أحمد'")).rows[0].id;
@@ -37,8 +39,12 @@ try{
 
  assert.equal((await withOpen('GET','/api/orders/'+inOperation)).status,200,'can open an order that is in production');
  assert.equal((await withOpen('GET','/api/orders/'+inOperation+'/details')).status,200);
- assert.equal((await withOpen('GET','/api/orders/'+inFinishing)).status,200,'can open an order in finishing');
- console.log('PASS orders.open opens orders that are in production');
+ assert.equal((await withOpen('GET','/api/orders/'+inFinishing)).status,403,'orders.open is for التشغيل only; finishing has its own permission');
+ assert.equal((await withFinishing('GET','/api/orders/'+inFinishing)).status,200,'orders.openFinishing opens an order in finishing');
+ assert.equal((await withFinishing('GET','/api/orders/'+inOperation)).status,403,'orders.openFinishing does not open an operation order');
+ assert.equal((await withFinishing('GET','/api/orders/'+notStarted)).status,403);
+ assert.equal((await withFinishing('DELETE','/api/orders/'+inFinishing)).status,403);
+ console.log('PASS orders.open opens التشغيل orders and orders.openFinishing opens التشطيب orders, each only for its own stage');
  assert.equal((await withOpen('GET','/api/orders/'+notStarted)).status,403,'cannot open an order that is not in production');
  console.log('PASS orders.open does not reach orders outside production');
  assert.equal((await without('GET','/api/orders/'+notStarted)).status,403);

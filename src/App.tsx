@@ -375,6 +375,7 @@ const permissionGroups: Array<{ group: string; permissions: Array<{ key: Permiss
     { key: "orders.delete", label: "الأوردرات", action: "حذف" },
     { key: "orders.print", label: "الأوردرات", action: "طباعة" },
     { key: "orders.open", label: "فتح تفاصيل الأوردر من التشغيل", action: "عرض فقط" },
+    { key: "orders.openFinishing", label: "فتح تفاصيل الأوردر من التشطيب", action: "عرض فقط" },
   ] },
   { group: "العملاء", permissions: [
     { key: "customers.view", label: "بيانات العملاء", action: "عرض" },
@@ -637,7 +638,7 @@ const routePermissions: Partial<Record<View, PermissionKey>> = {
 
 function canAccessView(session: Session | null, view: View) {
   // Opening one order from the production screens needs only «orders.open»; the full orders list still needs «orders.view».
-  if (view === "editOrder") return hasPermission(session, "orders.view") || hasPermission(session, "orders.open");
+  if (view === "editOrder") return hasPermission(session, "orders.view") || hasPermission(session, "orders.open") || hasPermission(session, "orders.openFinishing");
   const key = routePermissions[view];
   return !key || hasPermission(session, key);
 }
@@ -10040,6 +10041,11 @@ function ZunionApp() {
   function openOrderDetails(key: string, fallback?: Order, allowEdit = false) {
     if (!key || !canAccessView(session, "editOrder")) return;
     const order = findOrderByKey(key) ?? fallback ?? null;
+    // Without the full orders list, each stage has its own permission (the server enforces the same rule).
+    if (order && !hasPermission(session, "orders.view")) {
+      const stage = String(order.workStage);
+      if (!((stage === "operation" && hasPermission(session, "orders.open")) || (stage === "finishing" && hasPermission(session, "orders.openFinishing")))) return;
+    }
     if (order && !orders.some((o) => o.id === order.id) && !externalOrders[order.id]) {
       setExternalOrders((current) => ({ ...current, [order.id]: order }));
     }
