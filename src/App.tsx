@@ -114,7 +114,7 @@ import {
 } from "./services/statsService";
 import { pollWhileVisible } from "./lib/polling";
 import { allPermissionKeys, roleDefaultPermissions, type PermissionKey } from "../shared/permissions";
-import { ORDER_TYPE_OPTIONS, isPrintingType, isSewingType } from "../shared/orderTypes";
+import { ORDER_TYPE_OPTIONS, LEGACY_ORDER_TYPES, isPrintingType, isSewingType } from "../shared/orderTypes";
 
 type OrderStatus = "جديد" | "في التشغيل" | "في التشطيب" | "جاهز" | "تم التسليم" | "مشكلة جودة" | "متأخر";
 type WorkflowStage = "أوردر جديد" | "يروح للتشغيل" | "التشغيل" | "يروح للتشطيب" | "التشطيب" | "الشغل جاهز" | "تم التسليم";
@@ -5388,6 +5388,8 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
                 <span>نوع الاوردر <em className="nf-required">*</em></span>
                 <select aria-required="true" aria-invalid={Boolean(errors.order_type)} value={form.order_type} onChange={(event) => set("order_type", event.target.value)} disabled={readOnly}>
                   <option value="">اختر نوع الأوردر</option>
+                  {/* An old order keeps its legacy type (تطريز / طباعه) so the field is not blanked when it is opened. */}
+                  {(LEGACY_ORDER_TYPES as readonly string[]).includes(form.order_type) && <option value={form.order_type}>{form.order_type}</option>}
                   {ORDER_TYPE_OPTIONS.map((type) => <option key={type} value={type}>{type}</option>)}
                 </select>
                 <ErrorText message={errors.order_type} />
@@ -9249,7 +9251,7 @@ function ProductsListPage({ products, setProducts, session }: { products: Produc
   );
 }
 
-const archiveTypeOptions = [...ORDER_TYPE_OPTIONS];
+const archiveTypeOptions = [...LEGACY_ORDER_TYPES.slice(0, 1), ...ORDER_TYPE_OPTIONS.slice(0, 2), ...LEGACY_ORDER_TYPES.slice(1), ...ORDER_TYPE_OPTIONS.slice(2)];
 
 type ArchiveFilters = {
   orderNumber: string;
