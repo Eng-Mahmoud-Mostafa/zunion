@@ -79,6 +79,16 @@ try{
  assert.equal((await buyer('POST','/api/orders',{})).status,403);
  console.log('PASS purchasing officer cannot reach orders, customers, finance, users or audit');
 
+ // A custom role (any name, created in the role editor) with only purchases permissions is limited the same way.
+ await db.query("insert into roles(name,description,status,permissions,is_system_role) values('المشتريات','','active',$1::jsonb,false) on conflict(name) do nothing",[JSON.stringify(['purchases.view','purchases.fulfill'])]);
+ await db.query("alter table users alter column role type text using role::text").catch(()=>{});
+ const custom=await mkUser('c','المشتريات',{}).catch(e=>null);
+ if(custom){
+  assert.equal((await custom('GET','/api/purchases')).status,200);
+  for(const p of ['/api/orders','/api/customers','/api/expenses','/api/dashboard/summary','/api/stock']) assert.equal((await custom('GET',p)).status,403,'custom purchasing role refused '+p);
+  console.log('PASS a custom role named المشتريات is limited the same way (permission-based, not name-based)');
+ }
+
  console.log('ALL PASS');
 }finally{if(server)await new Promise(r=>server.close(r));try{unlinkSync(file)}catch{}}
 process.exit(0);

@@ -97,22 +97,21 @@ app.use((req, _res, next) => {
 
 app.use(authorizeSession);
 
-// مسؤول المشتريات يرى قسم المشتريات فقط: لا أوردرات ولا عملاء ولا حسابات. كل ما عدا /api/purchases والدخول مرفوض.
-// مسؤول المخزن: المخزن والمنتجات (قراءة) فقط.
-const RESTRICTED_ROLE_PATHS: Record<string, string[]> = {
-  Purchasing: ["/api/purchases"],
-  Storekeeper: ["/api/stock"],
-};
+// أي دور صلاحياته مشتريات/مخزن فقط (بأي اسم، حتى لو دور مخصص) يرى هذين القسمين فقط: لا أوردرات ولا عملاء ولا حسابات.
+// يعتمد على الصلاحيات لا على اسم الدور. أي دور عنده صلاحية تشغيل/أوردرات/عملاء/مالية لا يتأثر.
+const DATA_PERMISSIONS = ["orders.view", "orders.open", "orders.openFinishing", "orders.create", "operation.view", "finishing.view", "customers.view", "dailyAccounts.view", "salaries.view", "reports.view", "users.view", "roles.view", "audit.view"];
 app.use((req, res, next) => {
-  const allowed = RESTRICTED_ROLE_PATHS[String(req.authorizedSession?.role)];
-  if (!allowed) return next();
+  const session = req.authorizedSession;
+  const perms = Array.isArray(session?.permissions) ? (session!.permissions as string[]) : [];
+  const purchases = perms.some((key) => key.startsWith("purchases."));
+  const stock = perms.some((key) => key.startsWith("stock."));
+  if (!session || (!purchases && !stock) || DATA_PERMISSIONS.some((key) => perms.includes(key))) return next();
   const under = (prefix: string) => req.path === prefix || req.path.startsWith(`${prefix}/`);
-  if (allowed.some(under) || req.path === "/api/health" || under("/api/auth")) return next();
-  if (req.authorizedSession?.role === "Storekeeper" && req.method === "GET" && req.path === "/api/products") return next();
+  if ((purchases && under("/api/purchases")) || (stock && under("/api/stock")) || req.path === "/api/health" || under("/api/auth")) return next();
+  if (stock && req.method === "GET" && req.path === "/api/products") return next();
   return res.status(403).json({ message: "غير مصرح لك بتنفيذ هذا الإجراء" });
 });
 
-app.use(["/api/finance","/api/monthly-periods","/api/expenses","/api/incomes","/api/reports","/api/account-ledger","/api/account-balances","/api/customer-accounts"],(_req,res,next)=>{res.set("Cache-Control","no-store");next();});
 app.get("/api/finance/maintenance", requireAppPermission("dailyAccounts.view"), async (req,res) => {
   res.set("Cache-Control", "no-store");
   try { res.json({...await maintenanceStatus(req),permissions:req.authorizedSession?.permissions??[]}); } catch { res.status(503).json({message:"تعذر التحقق من قفل الصيانة"}); }

@@ -653,6 +653,13 @@ const routePermissions: Partial<Record<View, PermissionKey>> = {
   stock: "stock.view",
 };
 
+/** Purchases/stock-only roles (any name): the server refuses everything else, so do not even ask for it. */
+function limitedToSectionsOnly(session: Session | null) {
+  const any = (prefix: string) => allPermissionKeys.some((key) => key.startsWith(prefix) && hasPermission(session, key));
+  const data: PermissionKey[] = ["orders.view", "orders.open", "orders.openFinishing", "orders.create", "operation.view", "finishing.view", "customers.view", "dailyAccounts.view", "salaries.view", "reports.view", "users.view", "roles.view", "audit.view"];
+  return (any("purchases.") || any("stock.")) && !data.some((key) => hasPermission(session, key));
+}
+
 function canAccessView(session: Session | null, view: View) {
   // Opening one order from the production screens needs only «orders.open»; the full orders list still needs «orders.view».
   if (view === "editOrder") return hasPermission(session, "orders.view") || hasPermission(session, "orders.open") || hasPermission(session, "orders.openFinishing");
@@ -1747,7 +1754,7 @@ function useOrders(session: Session | null) {
 
   async function refreshOrders() {
     if (!session) return;
-    if (session.role === "Purchasing" || session.role === "Storekeeper") return;
+    if (limitedToSectionsOnly(session)) return;
     const request=++refreshGeneration.current;
     try {
       const result = await backendJson<{ orders: Record<string, unknown>[] }>("/api/orders");
@@ -1891,7 +1898,7 @@ function useCustomers(session: Session | null) {
 
   async function refreshCustomers() {
     if (!session) return;
-    if (session.role === "Purchasing" || session.role === "Storekeeper") return;
+    if (limitedToSectionsOnly(session)) return;
     try {
       const result = await backendJson<{ customers: Record<string, unknown>[] }>("/api/customers");
       setLocalCustomers(result.customers.map(customerFromApi));
@@ -1954,7 +1961,7 @@ function useProducts(session: Session | null) {
 
   async function refreshProducts() {
     if (!session) return;
-    if (session.role === "Purchasing") return;
+    if (limitedToSectionsOnly(session) && !hasPermission(session, "stock.view")) return;
     try {
       const result = await backendJson<{ products: Record<string, unknown>[] }>("/api/products");
       setLocalProducts(result.products.map(productFromApi));
