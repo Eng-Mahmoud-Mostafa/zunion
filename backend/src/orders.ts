@@ -72,9 +72,11 @@ export async function ensureCustomer(client: PoolClient, input: {
     const partyIdToStore = existingPartyId || resolvedPartyId || null;
     const partyNameToStore = existingPartyName || incomingPartyName;
     await client.query(
-      `update customers set name=$1, code=$2, email=coalesce($3, email), address=coalesce($4, address), source_party=$5, source_party_id=$6, old_balance=coalesce($7, old_balance), notes=coalesce($8, notes)
-       where id=$9`,
-      [input.name, input.code ?? "", input.email || null, input.address || null, partyNameToStore, partyIdToStore, input.old_balance ?? null, input.notes ?? null, row.id],
+      `update customers set name=$1, code=$2, email=coalesce($3, email), address=coalesce($4, address), source_party=$5, source_party_id=$6, notes=coalesce($7, notes)
+       where id=$8`,
+      // The opening balance belongs to the customer record. An order only carries a snapshot of
+      // it, so a stale or empty snapshot must never overwrite the balance the customer already has.
+      [input.name, input.code ?? "", input.email || null, input.address || null, partyNameToStore, partyIdToStore, input.notes ?? null, row.id],
     );
     return row.id;
   }

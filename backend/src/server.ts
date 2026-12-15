@@ -1767,6 +1767,8 @@ app.put("/api/orders/:id", requireAuth, requireRole("Master", "Helper", "Operato
         await ensureCustomerAccount(linkedCustomerId, client);
         await client.query("update orders set customer_id=$1 where id=$2", [linkedCustomerId, id]);
       }
+      // A submitted order is charged in the account period it was submitted in, not the day its draft was started.
+      if (oldOrder.draft === true && next.draft === false) await client.query("update orders set created_at=now() where id=$1", [id]);
       await recordOrderEdit(client, id, req.user!, changes);
     });
   } catch (error) {
