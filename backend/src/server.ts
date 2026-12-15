@@ -1,6 +1,7 @@
 import { decimalSum, financeRange, financialRows, readFinancialPeriod, invalidateFinancialReads, summarizeRows, availableYears } from "./financeRead.js";
 import { lockFinancialPosting, assertFinancialDateOpen, openFinancialPeriod, transferFinancialPeriod } from './financialPeriods.js';
 import { authorizeSession, permissionsForProfile } from "./authorization.js";
+import { EMBROIDERY_TYPES, SEWING_TYPES, isPrintingType, isSewingType, sqlTypeList } from "./orderTypes.js";
 import { maintenanceStatus, requireMaintenance, unlockMaintenance } from "./financeMaintenance.js";
 import { CREATOR_NAME_SQL, CREATOR_NAME_JOIN, resolveOrderCreators, resolveArchivedCreators } from "./creatorNames.js";
 import { checkSessionRevocation, revokeSession, sessionIdentity } from "./sessionRevocation.js";
@@ -1918,7 +1919,7 @@ app.get("/api/production/:stage/archive", requireAuth, requireProductionPermissi
       'logo',coalesce(nullif(o.logo_name,''),(select string_agg(i.logo_place,'، ') from order_items i where i.order_id=o.id)))
     from orders o where not o.draft and o.work_stage in ('finishing','completed')
       and (($1='printing' and o.printing_status='done') or ($1='sewing' and o.sewing_status='done')
-        or ($1='embroidery' and o.type='تطريز' and exists(select 1 from audit_logs a where a.entity_id=o.id
+        or ($1='embroidery' and o.type in (${sqlTypeList(EMBROIDERY_TYPES)}) and exists(select 1 from audit_logs a where a.entity_id=o.id
           and a.entity_type='orders' and a.new_value_json->>'status'='WORKER_DONE')))
       and not exists(select 1 from production_stage_completions c where c.order_id=o.id and c.stage=$1)
     order by completed_at desc nulls last`,[stage]);
@@ -2169,7 +2170,7 @@ app.patch("/api/orders/:id/status", requireAuth, async (req, res) => {
   if (!allowed) return res.status(403).json({ message: "Forbidden status transition" });
   if (parsed.data.status === "WORKER_DONE") {
     if (!appSessionHasPermission(loadAppSessionCookie(req), "operation.update")) return res.sendStatus(403);
-    const stage = ["طباعه","طباعة"].includes(String(oldOrder.type)) ? "printing" : ["خياطه","خياطة"].includes(String(oldOrder.type)) ? "sewing" : "embroidery";
+    const stage = isPrintingType(oldOrder.type) ? "printing" : isSewingType(oldOrder.type) ? "sewing" : "embroidery";
     const result = await completeProductionOrder(id, stage, req.user!.id);
     if (result.outcome !== "transferred" && result.outcome !== "already-transferred") return res.status(409).json({message:"الأوردر غير مؤهل لإنهاء المرحلة"});
     if (result.outcome === "transferred") await tryNotify(() => orderChanged(result.previous, result.current));
@@ -2480,8 +2481,8 @@ app.get("/api/customers", requireAuth, requireRole("Master", "Helper", "Operator
   const params = search ? [`%${search}%`] : [];
   const where = search ? "where c.name ilike $1 or c.phone ilike $1 or c.code ilike $1 or c.email ilike $1 or c.address ilike $1" : "";
   const { rows } = await query(
-    `select c.*, count(o.id)::int as total_orders, coalesce(sum(o.paid),0) as total_paid,
-     coalesce(sum(o.remaining),0) as remaining_balance, c.old_balance + coalesce(sum(o.remaining),0) as net_account
+    `select c.*, count(o.id)::int as total_orders, coalesce(sum(o.paid) filter (where coalesce(o.type,'') not in (${sqlTypeList(SEWING_TYPES)})),0) as total_paid,
+     coalesce(sum(o.remaining) filter (where coalesce(o.type,'') not in (${sqlTypeList(SEWING_TYPES)})),0) as remaining_balance, c.old_balance + coalesce(sum(o.remaining) filter (where coalesce(o.type,'') not in (${sqlTypeList(SEWING_TYPES)})),0) as net_account
      from customers c left join orders o on o.customer_id=c.id ${where}
      group by c.id order by c.updated_at desc`,
     params,

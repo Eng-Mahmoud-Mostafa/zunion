@@ -1,7 +1,8 @@
 import type { PoolClient } from "pg";
+import { EMBROIDERY_TYPES, sqlTypeList } from "./orderTypes.js";
 /** One database rule for the embroidery table, machine board, picker and writes. */
 export const ACTIVE_EMBROIDERY_SQL = `
- o.type = 'تطريز' and o.draft = false
+ o.type in (${sqlTypeList(EMBROIDERY_TYPES)}) and o.draft = false
  and o.work_stage in ('new','operation')
  and (o.work_stage = 'operation' or o.status::text in ('SENT_TO_WORKER','WORKER_STARTED'))
  and o.status::text in ('NEW','SENT_TO_WORKER','WORKER_STARTED')

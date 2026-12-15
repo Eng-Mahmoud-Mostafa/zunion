@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { query, tx } from "./db.js";
 import { assertRowPeriodOpen, ensureActivePeriodId, periodError } from "./periodStore.js";
 import { lockFinancialPosting, assertFinancialDateOpen } from './financialPeriods.js';
+import { SEWING_TYPES, sqlTypeList } from "./orderTypes.js";
 
 export async function ensureCustomerAccount(customerId: string, client?: PoolClient): Promise<string> {
   const sql = `insert into customer_accounts (customer_id) values ($1)
@@ -125,6 +126,8 @@ export function statementCtes(customerId: string | null, filters: StatementFilte
     orderCond.push(`o.created_at < coalesce((select pp.closed_at from customer_account_periods pp where pp.id = $${periodIdParam}), 'infinity'::timestamptz)`);
   }
   if (filters.excludeDrafts) orderCond.push("coalesce(o.draft, false) = false");
+  // Sewing goes to the sewing factory only: it is never charged to the customer.
+  orderCond.push(`coalesce(o.type, '') not in (${sqlTypeList(SEWING_TYPES)})`);
   const orderWhere = orderCond.length ? orderCond.join(" and ") : "true";
 
   const parts = [

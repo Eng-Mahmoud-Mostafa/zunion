@@ -3,6 +3,7 @@ import { activeMachineAssignments, compactMachineQueue } from "./machineAssignme
 import { tx } from "./db.js";
 import type { PoolClient } from "pg";
 import type { OrderRecord } from "./notifications.js";
+import { EMBROIDERY_TYPES, PRINTING_TYPES, SEWING_TYPES, sqlTypeList } from "./orderTypes.js";
 export type ProductionKind = "embroidery" | "sewing" | "printing";
 export const PRODUCTION_DDL = `
 create table if not exists production_queues (
@@ -25,7 +26,7 @@ alter table production_queues enable row level security;
 alter table production_stage_completions enable row level security;
 insert into production_queues(stage) values ('embroidery'),('printing'),('sewing') on conflict do nothing;
 `;
-const types = { embroidery: ["تطريز"], sewing: ["خياطه", "خياطة"], printing: ["طباعه", "طباعة"] };
+const types: Record<ProductionKind, readonly string[]> = { embroidery: EMBROIDERY_TYPES, sewing: SEWING_TYPES, printing: PRINTING_TYPES };
 export async function lockQueue(client: PoolClient, stage: ProductionKind) {
  const { rows } = await client.query<{revision:number;order_ids:string[]}>("select * from production_queues where stage=$1 for update", [stage]);
  if (!rows[0]) throw new Error("Production migration is required");
@@ -40,7 +41,7 @@ export async function activeQueue(client: PoolClient, stage: ProductionKind, sav
 }
 /** Orders still on a التشغيل queue, listed read-only for the finishing team. */
 export const AWAITING_FINISHING_SQL = `o.draft = false and o.work_stage in ('new','operation')
- and (o.type in (${[...types.sewing, ...types.printing].map(type => `'${type}'`).join(",")}) or (${ACTIVE_EMBROIDERY_SQL}))`;
+ and (o.type in (${sqlTypeList([...types.sewing, ...types.printing])}) or (${ACTIVE_EMBROIDERY_SQL}))`;
 export async function readProductionQueue(stage: ProductionKind) {
  return tx(async client=>{ const saved=await lockQueue(client,stage); const orders=await activeQueue(client,stage,saved.order_ids); return {revision:saved.revision,orders}; });
 }

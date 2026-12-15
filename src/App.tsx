@@ -112,6 +112,7 @@ import {
 } from "./services/statsService";
 import { pollWhileVisible } from "./lib/polling";
 import { allPermissionKeys, roleDefaultPermissions, type PermissionKey } from "../shared/permissions";
+import { ORDER_TYPE_OPTIONS, isPrintingType, isSewingType } from "../shared/orderTypes";
 
 type OrderStatus = "جديد" | "في التشغيل" | "في التشطيب" | "جاهز" | "تم التسليم" | "مشكلة جودة" | "متأخر";
 type WorkflowStage = "أوردر جديد" | "يروح للتشغيل" | "التشغيل" | "يروح للتشطيب" | "التشطيب" | "الشغل جاهز" | "تم التسليم";
@@ -3005,11 +3006,11 @@ function normalizedFinishingStatus(value: unknown) {
 // Derive the work-flow status from the modern orders columns (status enum +
 // work_stage) when the legacy per-stage columns are absent.
 function isSewingOrder(order: OrdersListRecord) {
-  return String(order.order_type || order.service_type || order.productName || order.product_name_snapshot || "").trim() === "خياطه";
+  return isSewingType(order.order_type || order.service_type || order.productName || order.product_name_snapshot);
 }
 
 function isPrintingOrder(order: OrdersListRecord) {
-  return String(order.order_type || order.service_type || order.productName || order.product_name_snapshot || "").trim() === "طباعه";
+  return isPrintingType(order.order_type || order.service_type || order.productName || order.product_name_snapshot);
 }
 
 function orderOperationStatusText(order: OrdersListRecord) {
@@ -5359,10 +5360,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
                 <span>نوع الاوردر <em className="nf-required">*</em></span>
                 <select aria-required="true" aria-invalid={Boolean(errors.order_type)} value={form.order_type} onChange={(event) => set("order_type", event.target.value)} disabled={readOnly}>
                   <option value="">اختر نوع الأوردر</option>
-                  <option value="تطريز">تطريز</option>
-                  <option value="خياطه">خياطه</option>
-                  <option value="طباعه">طباعه</option>
-                  <option value="ساده">ساده</option>
+                  {ORDER_TYPE_OPTIONS.map((type) => <option key={type} value={type}>{type}</option>)}
                 </select>
                 <ErrorText message={errors.order_type} />
               </label>
@@ -8344,8 +8342,11 @@ function CustomerAccounts({ orders, customers: savedCustomers, session, parties 
       const current = grouped.get(key) ?? { id: order.customer_id || undefined, name: order.client_name, code: order.client_code, phone: order.phone, email: "", address: "", source: order.source_person, old: order.old_balance, totalOrders: 0, paid: 0, remaining: 0, net: 0, orders: [] };
       if (!current.id && order.customer_id) current.id = order.customer_id;
       current.totalOrders += 1;
-      current.paid += order.paid;
-      current.remaining += order.remaining;
+      // Sewing goes to the sewing factory only; it never counts on the customer's account.
+      if (!isSewingType(order.order_type)) {
+        current.paid += order.paid;
+        current.remaining += order.remaining;
+      }
       current.net = Math.round((current.old + current.remaining) * 100) / 100;
       if (!current.source && order.source_person) current.source = order.source_person;
       current.orders.push(order);
@@ -9219,7 +9220,7 @@ function ProductsListPage({ products, setProducts, session }: { products: Produc
   );
 }
 
-const archiveTypeOptions = ["تطريز", "طباعه", "خياطه", "ساده"];
+const archiveTypeOptions = [...ORDER_TYPE_OPTIONS];
 
 type ArchiveFilters = {
   orderNumber: string;
