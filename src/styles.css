@@ -10918,3 +10918,23 @@ a.cl-pill.red:hover { background: #b80f19; }
 .settings-page .settings-method-add { margin-top: 14px; }
 .settings-page .settings-method-add input { height: 42px; min-width: 240px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
 .settings-page .settings-mini-head strong { flex: 1 1 auto; }
+/* Tools: menu beside the bell and one floating window per tool. */
+.tools-menu { position: relative; }
+.tools-list, .tool-window { z-index: 1200; background: #fff; color: #08243d; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 34px rgba(0,0,0,0.25); }
+.tools-list { position: absolute; top: calc(100% + 8px); inset-inline-end: 0; width: 220px; padding: 6px; display: grid; gap: 2px; }
+.tools-menu button.tools-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.tools-menu button.tools-item:hover { background: rgba(127,127,127,0.15); }
+.tool-window { position: fixed; top: 80px; left: 16px; width: 300px; max-width: calc(100vw - 32px); max-height: calc(100vh - 100px); overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.tool-window header { display: flex; justify-content: space-between; align-items: center; }
+.tools-menu button.tool-close { background: transparent; border: 0; color: inherit; cursor: pointer; padding: 4px; }
+.tool-window input:not([type=checkbox]), .tool-window textarea { width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.tool-window input.tool-display { font-size: 22px; text-align: right; }
+.tool-result { min-height: 26px; font-size: 20px; font-weight: 900; text-align: right; }
+.tool-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tools-menu button.tool-key { min-height: 46px; border: 1px solid var(--line); border-radius: 10px; background: rgba(127,127,127,0.1); color: inherit; font-size: 18px; font-weight: 800; cursor: pointer; }
+.tools-menu button.tool-key.is-op { color: #ed1525; }
+.tools-menu button.tool-key.is-equal { background: #ed1525; color: #fff; }
+.tool-field { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
+.tool-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.tool-line { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+html[data-theme="dark"] .tools-list, html[data-theme="dark"] .tool-window { background: #1a202c; color: #e8edf5; }
