@@ -73,6 +73,7 @@ export type DashboardStats = {
   inFinishing: number;
   ready: number;
   latestOrders: DbOrder[];
+  allOrders?: DbOrder[];
   latestExpenses: DbTransaction[];
   latestRevenues: DbTransaction[];
 };
@@ -254,7 +255,7 @@ export async function getDashboardStats(includeFinance=true): Promise<DashboardS
   try {
     const now = new Date();
     const [allOrders, financial] = await Promise.all([queryOrders(),includeFinance?getMonthlyFinancialStats(now.getMonth()+1,now.getFullYear()).then(stats=>({stats,error:''})).catch(error=>({stats:null,error:error instanceof Error?error.message:'تعذر تحميل البيانات المالية'})):Promise.resolve({stats:null,error:''})]);
-    const orders=allOrders.slice(0,5),finance=financial.stats;
+    const orders=allOrders.slice(0,10),finance=financial.stats;
     const transactions=finance?.transactions??[];
     const incomeTotal=finance?.incomeTotal??0,expenseTotal=finance?.expenseTotal??0,netTotal=finance?.netTotal??0;
     return {
@@ -268,6 +269,7 @@ export async function getDashboardStats(includeFinance=true): Promise<DashboardS
       inFinishing: allOrders.filter((order) => orderStage(order) === "finishing" || String(order.finishing_status || "").trim() === "قيد التشطيب").length,
       ready: allOrders.filter((order) => orderStage(order) === "completed" || ["جاهز", "جاهز للإرسال"].includes(String(order.delivery_status || order.finishing_status || "").trim())).length,
       latestOrders: orders,
+      allOrders,
       latestExpenses: transactions.filter(isExpense).slice(0, 5),
       latestRevenues: transactions.filter(isIncome).slice(0, 5),
     };

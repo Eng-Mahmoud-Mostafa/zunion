@@ -88,6 +88,7 @@ import {
   ZoomOut,
   Square,
   type LucideIcon,
+  CircleCheck,
 } from "lucide-react";
 import { BrandLogo } from "./components/BrandLogo";
 import { LoginShell } from "./components/LoginShell";
@@ -4310,7 +4311,18 @@ function FinishOrdersListRow({ order, onCustomerClick, onOrderClick, highlight }
   );
 }
 
-function Dashboard({ setView, canSeeFinancials }: { setView: (view: View) => void; canSeeFinancials: boolean }) {
+const dashboardStatusTone: Record<string, string> = { "جديد": "blue", "في التشغيل": "amber", "في التشطيب": "violet", "جاهز": "green", "تم التسليم": "green", "ملغي": "red" };
+
+/** Unfinished orders due within a week, most urgent first. */
+function dashboardDueOrders(orders: DbOrder[]) {
+  return orders
+    .filter((order) => order.delivery_date && !["جاهز", "تم التسليم", "ملغي"].includes(orderDashboardStatus(order)))
+    .map((order) => ({ order, days: daysUntil(String(order.delivery_date).slice(0, 10)) }))
+    .filter((item) => item.days <= 7)
+    .sort((a, b) => a.days - b.days);
+}
+
+function Dashboard({ setView, canOpen, canSeeFinancials }: { setView: (view: View) => void; canOpen: (view: View) => boolean; canSeeFinancials: boolean }) {
   const [data, setData] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -4329,37 +4341,65 @@ function Dashboard({ setView, canSeeFinancials }: { setView: (view: View) => voi
   if (error || !data) return <ErrorPanel message={error || "تعذر تحميل البيانات."} />;
 
   const financialReady=canSeeFinancials&&data.financialAvailable===true;
+  const stages: Array<{ title: string; count: number; tone: string; icon: LucideIcon; view: View }> = [
+    { title: "أوردرات جديدة", count: data.newOrders, tone: "blue", icon: ClipboardList, view: "orders" },
+    { title: "في التشغيل", count: data.inOperation, tone: "amber", icon: Cog, view: "worker" },
+    { title: "في التشطيب", count: data.inFinishing, tone: "violet", icon: Wrench, view: "finish" },
+    { title: "جاهز", count: data.ready, tone: "green", icon: CircleCheck, view: "orders" },
+  ];
+  const due = dashboardDueOrders(data.allOrders ?? data.latestOrders);
+  const dueGroups = [
+    { title: "متأخر", tone: "red", items: due.filter((item) => item.days < 0) },
+    { title: "تسليم اليوم", tone: "amber", items: due.filter((item) => item.days === 0) },
+    { title: "خلال أسبوع", tone: "blue", items: due.filter((item) => item.days > 0) },
+  ].filter((group) => group.items.length > 0);
+  const columns = ["تاريخ التسليم", "أمر شغل رقم", "أُضيف بواسطة", "العميل", "الطرف", "إجمالي", "مدفوع", "متبقي", "الحالة"];
   return (
-    <div className="stack screenshot-dashboard">
-      {canSeeFinancials&&data.financialError&&<p className="notice" role="alert">{data.financialError} <button className="ghost-btn compact" onClick={()=>setView('finance')}>فتح المصروفات والإيرادات</button></p>}
-      <section className="stats-grid screenshot-stats">
-        {financialReady && <StatCard title="إجمالي الإيرادات" value={formatMoney(data.incomeTotal)} />}
-        {financialReady && <StatCard title="الصافي" value={formatMoney(data.netTotal)} />}
-        {financialReady && <StatCard title="إجمالي المصروفات" value={formatMoney(data.expenseTotal)} tone="danger" />}
-        <StatCard title="أوردرات جديدة" value={formatNumber(data.newOrders)} />
-        <StatCard title="في التشغيل" value={formatNumber(data.inOperation)} />
-        <StatCard title="في التشطيب" value={formatNumber(data.inFinishing)} />
-        <StatCard title="جاهز" value={formatNumber(data.ready)} />
+    <div className="stack db-dash">
+      <div className="db-toolbar">
+        {canOpen("new") && <button type="button" className="db-action primary" onClick={() => setView("new")}><FilePlus size={18} />أوردر جديد</button>}
+        <button type="button" className="db-action" onClick={() => setView("search")}><Search size={18} />بحث</button>
+        <button type="button" className="db-action" onClick={() => setView("addCustomer")}><UserPlus size={18} />إضافة عميل</button>
+        {canSeeFinancials && <button type="button" className="db-action" onClick={() => setView("finance")}><ArrowUpDown size={18} />مصروفات وإيرادات</button>}
+        {canSeeFinancials&&data.financialError&&<p className="db-lock" role="alert"><Lock size={15} />{data.financialError}<button type="button" onClick={()=>setView('finance')}>فتح</button></p>}
+      </div>
+      <section className="db-stages">
+        {stages.map(({ title, count, tone, icon: Icon, view }) => (
+          <button type="button" key={title} className={`db-stage db-${tone}`} disabled={!canOpen(view)} onClick={() => setView(view)}>
+            <span className="db-stage-icon" aria-hidden="true"><Icon size={24} /></span>
+            <span className="db-stage-title">{title}</span>
+            <strong>{formatNumber(count)}</strong>
+          </button>
+        ))}
       </section>
-      <section className="quick-grid">
-        <ActionCard title="أوردر جديد" icon={FilePlus} onClick={() => setView("new")} />
-        <ActionCard title="بحث" icon={Search} onClick={() => setView("search")} />
-        <ActionCard title="إضافة عميل" icon={UserPlus} onClick={() => setView("addCustomer")} />
-        {canSeeFinancials && <ActionCard title="مصروفات وإيرادات" icon={ArrowUpDown} onClick={() => setView("finance")} />}
-      </section>
-      <section className="dashboard-grid">
+      {financialReady && <section className="stats-grid db-money">
+        <StatCard title="إجمالي الإيرادات" value={formatMoney(data.incomeTotal)} />
+        <StatCard title="الصافي" value={formatMoney(data.netTotal)} />
+        <StatCard title="إجمالي المصروفات" value={formatMoney(data.expenseTotal)} tone="danger" />
+      </section>}
+      <section className="db-main">
         <div className="panel">
           <div className="panel-head"><h2>آخر الأوردرات</h2><button className="ghost-btn compact" onClick={() => setView("search")}>عرض الكل</button></div>
-          <div className="table-wrap dashboard-table"><table><thead><tr>{["تاريخ التسليم", "أمر شغل رقم", "أُضيف بواسطة", "العميل", "الطرف", "إجمالي", "مدفوع", "متبقي", "الحالة"].map((head) => <th key={head}>{head}</th>)}</tr></thead><tbody>
+          <div className="table-wrap db-table"><table><thead><tr>{columns.map((head) => <th key={head}>{head}</th>)}</tr></thead><tbody>
             {data.latestOrders.length === 0 && <EmptyRow colSpan={9} />}
-            {data.latestOrders.map((order) => <tr key={order.id}><td>{formatDateArabic(order.delivery_date)}</td><td>{order.order_number || "-"}</td><td className="order-creator-cell" title={orderCreatedBy(order)}>{orderCreatedBy(order)}</td><td>{orderClientName(order)}</td><td>{orderParty(order)}</td><td>{formatMoney(order.total)}</td><td>{formatMoney(order.paid)}</td><td>{formatMoney(order.remaining)}</td><td><span className="badge badge-blue">{orderDashboardStatus(order)}</span></td></tr>)}
+            {data.latestOrders.map((order) => {
+              const status = orderDashboardStatus(order);
+              const cells: ReactNode[] = [formatDateArabic(order.delivery_date), order.order_number || "-", orderCreatedBy(order), orderClientName(order), orderParty(order), formatMoney(order.total), formatMoney(order.paid), formatMoney(order.remaining), <span className={`db-pill db-${dashboardStatusTone[status] ?? "gray"}`}>{status}</span>];
+              return <tr key={order.id}>{cells.map((cell, index) => <td key={columns[index]} data-label={columns[index]}>{cell}</td>)}</tr>;
+            })}
           </tbody></table></div>
         </div>
-        <div className="panel">
-          <div className="panel-head"><h2>تنبيهات هامة</h2></div>
-          <div className="alerts-list">
-            {data.latestOrders.length === 0 && <p className="muted">لا توجد بيانات</p>}
-            {data.latestOrders.slice(0, 5).map((order) => <div className="alert-item" key={order.id}><strong>{order.delivery_date ? "موعد تسليم" : "أوردر"}</strong><span>{orderClientName(order)}</span><small>{formatDateArabic(order.delivery_date)}</small></div>)}
+        <div className="panel db-alerts">
+          <div className="panel-head"><h2>تنبيهات هامة</h2>{due.length > 0 && <span className="db-pill db-red">{formatNumber(due.length)}</span>}</div>
+          <div className="db-alert-list">
+            {dueGroups.length === 0 && <p className="muted">لا توجد تسليمات متأخرة أو قريبة.</p>}
+            {dueGroups.map((group) => <section key={group.title} className={`db-group db-${group.tone}`}>
+              <h3>{group.title} ({formatNumber(group.items.length)})</h3>
+              {group.items.map(({ order, days }) => <div className="db-alert" key={order.id}>
+                <div><strong>{orderClientName(order)}</strong><small>أمر شغل {order.order_number || "-"} · {orderDashboardStatus(order)}</small></div>
+                <div className="db-alert-when"><b>{days < 0 ? `متأخر ${formatNumber(-days)} يوم` : days === 0 ? "اليوم" : days === 1 ? "غدا" : `بعد ${formatNumber(days)} يوم`}</b><small>{formatDateArabic(order.delivery_date)}</small></div>
+              </div>)}
+            </section>)}
           </div>
         </div>
       </section>
@@ -10438,7 +10478,7 @@ function ZunionApp() {
         return <ImageViewer src={image.src} title={image.title} />;
       }
       case "dashboard":
-        return <Dashboard setView={(next) => openView(next)} canSeeFinancials={hasPermission(session,'dailyAccounts.view')} />;
+        return <Dashboard setView={(next) => openView(next)} canOpen={(next) => canAccessView(session, next)} canSeeFinancials={hasPermission(session,'dailyAccounts.view')} />;
       case "menu": {
         // العملاء opens the customer search/filter page directly; its subpages stay
         // reachable from the sidebar dropdown. Other sections show a card menu.
