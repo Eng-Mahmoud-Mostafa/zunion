@@ -723,7 +723,6 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
           <form className="cl-modal cl-modal-open" role="dialog" aria-modal="true" aria-labelledby={controlId("cl-open-title")} onSubmit={(event) => { event.preventDefault(); void confirmNewPeriod(); }} noValidate><PopupWindowControls onClose={() => { if (!openSaving) setOpenModal(false); }} />
             <div className="cl-modal-head">
               <h3 id={controlId("cl-open-title")}><FilePlus2 size={22} aria-hidden="true" />فتح حساب جديد</h3>
-              <span role="button" tabIndex={0} className="cl-modal-x" aria-label="إغلاق" onClick={() => { if (!openSaving) setOpenModal(false); }} onKeyDown={(event) => { if ((event.key === "Enter" || event.key === " ") && !openSaving) setOpenModal(false); }}><X size={20} /></span>
             </div>
             <div className="cl-modal-body">
               <div className={`cl-transfer-box ${balanceInfo(view.period.closingBalance).tone}`}>

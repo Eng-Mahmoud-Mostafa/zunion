@@ -3191,7 +3191,6 @@ function CustomerDrawer({ open, onClose, customerCode, customerName, customers, 
     <>
       <div className="cd-overlay" onClick={onClose} aria-hidden="true" />
       <div className={`cd-drawer${open ? " cd-open" : ""}`} ref={drawerRef} role="dialog" aria-modal="true" aria-label={`بيانات العميل ${displayName}`} tabIndex={-1}><PopupWindowControls onClose={onClose} />
-        <button className="cd-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
 
         <div className="cd-header">
           <div className="cd-avatar">{initials || <User size={24} />}</div>
@@ -3357,7 +3356,6 @@ function OrderDetailsDrawer({ open, onClose, order, customers, setOrders, sessio
     <>
       <div className="cd-overlay" onClick={onClose} aria-hidden="true" />
       <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} ref={drawerRef} role="dialog" aria-modal="true" aria-label={`تفاصيل الأوردر ${order.order_number}`} tabIndex={-1}><PopupWindowControls onClose={onClose} />
-        <button className="cd-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
 
         {/* Header */}
         <div className="od-header">
@@ -4119,7 +4117,6 @@ function ProductDrawer({ open, onClose, product, orders, setView }: {
     <>
       <div className="cd-overlay" onClick={onClose} aria-hidden="true" />
       <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} role="dialog" aria-modal="true" aria-label={`تفاصيل المنتج ${product.name}`} tabIndex={-1}><PopupWindowControls onClose={onClose} />
-        <button className="cd-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
         <div className="od-header">
           <div className="od-header-top">
             <div>
@@ -4202,7 +4199,6 @@ function UserDrawer({ open, onClose, user, orders }: {
     <>
       <div className="cd-overlay" onClick={onClose} aria-hidden="true" />
       <div className={`cd-drawer od-drawer${open ? " cd-open" : ""}`} role="dialog" aria-modal="true" aria-label={`الملف الشخصي ${user.fullName}`} tabIndex={-1}><PopupWindowControls onClose={onClose} />
-        <button className="cd-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
         <div className="od-header ud-header">
           <div className="ud-avatar">{initials}</div>
           <div className="od-header-top">
@@ -5981,7 +5977,6 @@ function AttachmentImage({ src, alt, className, onOpen }: { src: string; alt: st
       </div>
       {previewOpen && status === "loaded" && (
         <div className="attachment-lightbox" onClick={() => setPreviewOpen(false)} role="dialog" aria-label={`معاينة ${alt}`}><PopupWindowControls onClose={() => setPreviewOpen(false)} />
-          <button className="attachment-lightbox-close" onClick={() => setPreviewOpen(false)} aria-label="إغلاق المعاينة"><X size={20} /></button>
           <img src={src} alt={alt} onClick={(event) => event.stopPropagation()} />
         </div>
       )}

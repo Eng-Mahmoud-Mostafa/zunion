@@ -526,9 +526,6 @@ function Modal({ title, subtitle, onClose, children, footer }: { title: string; 
             <h3>{title}</h3>
             {subtitle ? <p className="muted">{subtitle}</p> : null}
           </div>
-          <button type="button" className="settings-icon-btn" onClick={onClose} aria-label="إغلاق">
-            <X size={20} />
-          </button>
         </div>
         <div className="settings-modal-body">{children}</div>
         {footer ? <div className="settings-modal-foot">{footer}</div> : null}

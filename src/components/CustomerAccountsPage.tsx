@@ -765,7 +765,6 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
           <div className="ca-pay-modal" onClick={(event) => event.stopPropagation()}>
             <div className="ca-pay-head">
               <h3>إضافة دفعة</h3>
-              <button type="button" className="ca-pay-close" aria-label="إغلاق" onClick={() => !paySaving && setPayOpen(false)}>✕</button>
             </div>
             <div className="ca-pay-body">
               <label className="ca-pay-field"><span>اسم العميل</span><input value={`${selectedCustomer.client_name}${selectedCustomer.client_code ? ` (${selectedCustomer.client_code})` : ""}${selectedCustomer.source_person ? ` — ${selectedCustomer.source_person}` : ""}`} readOnly /></label>
