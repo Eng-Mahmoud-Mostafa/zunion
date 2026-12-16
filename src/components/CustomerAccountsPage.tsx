@@ -1,4 +1,5 @@
 import { PopupWindowControls } from "./PopupWindowControls";
+import { usePaymentMethods } from "../utils/usePaymentMethods";
 import { useEffect, useMemo, useState } from "react";
 import { Calendar, Printer, RotateCcw, Search, Trash2 } from "lucide-react";
 import { formatDateArabic, normalizeDigitsToEnglish } from "../utils/formatters";
@@ -107,15 +108,6 @@ function randomKey() {
   return globalThis.crypto?.randomUUID?.() ?? Math.random().toString(16).slice(2);
 }
 
-/** Existing payment methods (stored into the transaction description). */
-const PAYMENT_METHODS: Array<[string, string]> = [
-  ["cash", "كاش"],
-  ["bank_transfer", "تحويل بنكي"],
-  ["instapay", "انستا باي"],
-  ["wallet", "محفظة"],
-  ["deferred", "آجل"],
-  ["other", "أخرى"],
-];
 
 async function backendJson<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
@@ -169,7 +161,10 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState("");
   const [payDate, setPayDate] = useState(localToday());
-  const [payMethod, setPayMethod] = useState(PAYMENT_METHODS[0][0]);
+  const [methods] = usePaymentMethods();
+  const [payMethod, setPayMethod] = useState("cash");
+  // A deleted method must not stay selected.
+  useEffect(() => { if (!methods.some((method) => method.value === payMethod)) setPayMethod(methods[0].value); }, [methods, payMethod]);
   const [payNotes, setPayNotes] = useState("");
   const [paySaving, setPaySaving] = useState(false);
   const [payError, setPayError] = useState("");
@@ -362,7 +357,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
     if (!selectedCustomer) return;
     setPayAmount("");
     setPayDate(localToday());
-    setPayMethod(PAYMENT_METHODS[0][0]);
+    setPayMethod(methods[0].value);
     setPayNotes("");
     setPayError("");
     setPayOpen(true);
@@ -373,7 +368,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
     if (!selectedCustomer) { setPayError("يجب اختيار العميل أولاً."); return; }
     const amount = round2(Number(normalizeDigitsToEnglish(payAmount)));
     if (!Number.isFinite(amount) || amount <= 0) { setPayError("أدخل مبلغًا صحيحًا أكبر من صفر."); return; }
-    const methodLabel = PAYMENT_METHODS.find(([value]) => value === payMethod)?.[1] || "";
+    const methodLabel = methods.find((method) => method.value === payMethod)?.label || "";
     const description = [methodLabel ? `طريقة الدفع: ${methodLabel}` : "", payNotes.trim()].filter(Boolean).join(" — ");
     setPaySaving(true);
     setPayError("");
@@ -776,7 +771,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
               <label className="ca-pay-field"><span>اسم العميل</span><input value={`${selectedCustomer.client_name}${selectedCustomer.client_code ? ` (${selectedCustomer.client_code})` : ""}${selectedCustomer.source_person ? ` — ${selectedCustomer.source_person}` : ""}`} readOnly /></label>
               <label className="ca-pay-field"><span>المبلغ المدفوع<em>*</em></span><input inputMode="decimal" value={normalizeDigitsToEnglish(payAmount)} onChange={(event) => setPayAmount(normalizeDigitsToEnglish(event.target.value))} placeholder="0" autoFocus /></label>
               <label className="ca-pay-field"><span>تاريخ الدفع</span><input type="date" value={normalizeDigitsToEnglish(payDate)} onChange={(event) => setPayDate(normalizeDigitsToEnglish(event.target.value))} /></label>
-              <label className="ca-pay-field"><span>طريقة الدفع</span><select value={payMethod} onChange={(event) => setPayMethod(event.target.value)}>{PAYMENT_METHODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              <label className="ca-pay-field"><span>طريقة الدفع</span><select value={payMethod} onChange={(event) => setPayMethod(event.target.value)}>{methods.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select></label>
               <label className="ca-pay-field ca-pay-notes"><span>ملاحظات</span><input value={payNotes} onChange={(event) => setPayNotes(event.target.value)} placeholder="اختياري" /></label>
               {payError && <p className="field-error ca-error">{payError}</p>}
             </div>

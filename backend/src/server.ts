@@ -26,7 +26,8 @@ import { ORDER_EDIT_SUMMARY_JOIN, ORDER_EDIT_SUMMARY_SELECT, diffOrder, loadOrde
 import { machineDistributionSnapshot, appendMachineAssignment, loadMachineAssignment, moveMachineAssignment, reorderMachineAssignments, removeMachineAssignment } from "./machineAssignments.js";
 import { createMachineConfiguration, updateMachineConfiguration, findMachineByName, listMachines, loadMachine, removeMachine } from "./machines.js";
 import { createTransaction, deleteTransaction, ensureCustomerAccount, listTransactions, updateTransaction } from "./customerAccounts.js";
-import { getBalances, getLedger, getCustomerPaymentReceipts, openNewPeriod, PAYMENT_METHOD_KEYS, recordPayment } from "./accountLedger.js";
+import { getBalances, getLedger, getCustomerPaymentReceipts, openNewPeriod, recordPayment } from "./accountLedger.js";
+import { getPaymentMethods, savePaymentMethods } from "./paymentMethods.js";
 import { isAccountDate } from "./accountDates.js";
 import { isReservedRoleName, roleUpdateRejection, validatePermissions, type PermissionKey } from "./permissions.js";
 import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
@@ -86,6 +87,7 @@ const serviceRoutedPrefixes = [
   "/track",
   "/purchases",
   "/stock",
+  "/payment-methods",
 ];
 
 app.use((req, _res, next) => {
@@ -1080,6 +1082,37 @@ app.put("/api/settings/admin-email", requireMasterSession, async (req, res) => {
     console.error("admin recovery email update failed", error instanceof Error ? error.message : String(error));
     return res.status(500).json({ message: "تعذر حفظ البريد، يرجى المحاولة مرة أخرى" });
   }
+});
+
+app.get("/api/payment-methods", requireAuth, async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ methods: await getPaymentMethods() });
+});
+
+app.post("/api/payment-methods", requireMasterSession, async (req, res) => {
+  const parsed = z.object({ label: z.string().trim().min(1).max(40) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اكتب اسم طريقة الدفع" });
+  const { label } = parsed.data;
+  const list = await getPaymentMethods();
+  const same = (text: string) => text.trim().toLowerCase() === label.toLowerCase();
+  if (list.some((method) => same(method.label) || same(method.value))) return res.status(409).json({ message: "طريقة الدفع موجودة بالفعل" });
+  if (list.length >= 30) return res.status(409).json({ message: "وصلت للحد الأقصى لطرق الدفع" });
+  // The name is also the stored value, so every screen can show it without a lookup.
+  const methods = [...list, { value: label, label }];
+  await savePaymentMethods(methods, String(loadAppSessionCookie(req)!.username));
+  await audit(req.user!, "PAYMENT_METHOD_ADDED", "app_settings", undefined, undefined, { label });
+  res.status(201).json({ methods });
+});
+
+app.delete("/api/payment-methods/:value", requireMasterSession, async (req, res) => {
+  const list = await getPaymentMethods();
+  const target = list.find((method) => method.value === String(req.params.value));
+  if (!target) return res.status(404).json({ message: "طريقة الدفع غير موجودة" });
+  if (list.length === 1) return res.status(409).json({ message: "لازم تفضل طريقة دفع واحدة على الأقل" });
+  const methods = list.filter((method) => method !== target);
+  await savePaymentMethods(methods, String(loadAppSessionCookie(req)!.username));
+  await audit(req.user!, "PAYMENT_METHOD_DELETED", "app_settings", undefined, target, undefined);
+  res.json({ methods });
 });
 
 app.post("/api/auth/forgot-password", async (req, res) => {
@@ -3151,7 +3184,7 @@ app.get("/api/account-ledger/:customerId", requireAppPermission("customers.view"
 const accountPaymentSchema = z.object({
   amount: z.number().positive().max(1_000_000_000),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  method: z.string().refine((value) => PAYMENT_METHOD_KEYS.includes(value)),
+  method: z.string().min(1).max(40),
   notes: z.string().max(500).default(""),
   client_key: z.string().min(8).max(120),
   period_id: z.string().uuid().optional(),
@@ -3165,6 +3198,7 @@ app.post("/api/account-ledger/:customerId/payments", requireAppPermission("custo
   const cents = Math.round(parsed.data.amount * 100);
   if (Math.abs(parsed.data.amount * 100 - cents) > 1e-6) return res.status(400).json({ message: "المبلغ يجب ألا يزيد عن خانتين عشريتين" });
   if (!isAccountDate(parsed.data.date)) return res.status(400).json({ message: "تاريخ الدفع غير صحيح" });
+  if (!(await getPaymentMethods()).some((method) => method.value === parsed.data.method)) return res.status(400).json({ message: "طريقة الدفع غير موجودة" });
   try {
     const exists = await query("select 1 from customers where id = $1", [customerId.data]);
     if (!exists.rows[0]) return res.status(404).json({ message: "العميل غير موجود" });

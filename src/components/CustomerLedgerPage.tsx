@@ -1,4 +1,5 @@
 import { PopupWindowControls } from "./PopupWindowControls";
+import { usePaymentMethods } from "../utils/usePaymentMethods";
 import LedgerEntryEditor, { isEditableEntry } from "./LedgerEntryEditor";
 import { FinancialSummary, OrderReference } from "./FinanceReferenceDashboard";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -88,14 +89,6 @@ type Props = {
   onOrderClick?: (orderId: string) => void;
 };
 
-const PAYMENT_METHODS: Array<[string, string]> = [
-  ["cash", "كاش"],
-  ["bank_transfer", "تحويل بنكي"],
-  ["instapay", "انستا باي"],
-  ["wallet", "محفظة"],
-  ["deferred", "آجل"],
-  ["other", "أخرى"],
-];
 
 const COLUMNS = ["كتب بواسطة", "تاريخ التسليم", "رقم الأوردر", "النوع", "اللون", "اللوجو", "العدد", "السعر", "مدين (شغل)", "دائن (دفعات)", "رصيد نهائي"];
 
@@ -289,7 +282,10 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState("");
   const [payDate, setPayDate] = useState(todayIso());
-  const [payMethod, setPayMethod] = useState(PAYMENT_METHODS[0][0]);
+  const [methods] = usePaymentMethods();
+  const [payMethod, setPayMethod] = useState("cash");
+  // A deleted method must not stay selected.
+  useEffect(() => { if (!methods.some((method) => method.value === payMethod)) setPayMethod(methods[0].value); }, [methods, payMethod]);
   const [payNotes, setPayNotes] = useState("");
   const [payError, setPayError] = useState("");
   const [paySaving, setPaySaving] = useState(false);
@@ -412,7 +408,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
     if (!view || !canPay || !viewingActive) return;
     payKey.current = newKey(); // one key per modal session: a retry after a network error cannot double-post
     payLock.current = false;
-    setPayAmount(""); setPayDate(workspacePeriod?`${workspacePeriod}-01`:todayIso()); setPayMethod(PAYMENT_METHODS[0][0]); setPayNotes(""); setPayError(""); setPaySaving(false);
+    setPayAmount(""); setPayDate(workspacePeriod?`${workspacePeriod}-01`:todayIso()); setPayMethod(methods[0].value); setPayNotes(""); setPayError(""); setPaySaving(false);
     setPayOpen(true);
   }
 
@@ -709,7 +705,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
             <label>تاريخ الدفع<input type="date" value={payDate} onChange={(event) => setPayDate(event.target.value)} /></label>
             <label>طريقة الدفع
               <select value={payMethod} onChange={(event) => setPayMethod(event.target.value)}>
-                {PAYMENT_METHODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                {methods.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <label>ملاحظات<textarea rows={2} maxLength={500} value={payNotes} onChange={(event) => setPayNotes(event.target.value)} /></label>

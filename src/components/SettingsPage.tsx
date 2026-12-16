@@ -1,4 +1,5 @@
 import { PopupWindowControls } from "./PopupWindowControls";
+import { usePaymentMethods } from "../utils/usePaymentMethods";
 import { roleLabel, sortRoles } from "../../shared/roles";
 import WorkerManager from "./WorkerManager";
 import MachineManager from "./MachineManager";
@@ -374,15 +375,6 @@ const PERMISSION_GROUP_OF = (() => {
   return map;
 })();
 
-const PAYMENT_METHODS = [
-  { value: "cash", label: "نقدي" },
-  { value: "bank_transfer", label: "تحويل بنكي" },
-  { value: "instapay", label: "إنستاباي" },
-  { value: "wallet", label: "محفظة إلكترونية" },
-  { value: "deferred", label: "آجل" },
-  { value: "other", label: "أخرى" },
-];
-
 const MONTH_NAMES = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
@@ -638,6 +630,25 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
 
   const hasUnsaved = roleDirty || overrideDirty;
   const remote = useRemoteSettings;
+  const [paymentMethods, setPaymentMethods] = usePaymentMethods();
+  const [newMethod, setNewMethod] = useState("");
+  const [methodBusy, setMethodBusy] = useState(false);
+  const [methodError, setMethodError] = useState("");
+  const [deletingMethod, setDeletingMethod] = useState<{ value: string; label: string } | null>(null);
+  const changeMethods = async (path: string, init: RequestInit) => {
+    setMethodBusy(true);
+    setMethodError("");
+    try {
+      const payload = await settingsRequest<{ methods: Array<{ value: string; label: string }> }>(path, init);
+      setPaymentMethods(payload.methods);
+      setNewMethod("");
+    } catch (error: unknown) {
+      setMethodError(error instanceof Error ? error.message : "تعذر حفظ طرق الدفع");
+    } finally {
+      setMethodBusy(false);
+      setDeletingMethod(null);
+    }
+  };
 
   const apiRequest = useCallback(
     async <T,>(path: string, init: RequestInit | undefined, fallback: T): Promise<T> => {
@@ -747,7 +758,6 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
         }
         setResourceStatus((current) => ({ ...current, [key]: "done" }));
       } catch (error: unknown) {
-        loadedRef.current[key] = false;
         setResourceStatus((current) => ({ ...current, [key]: "error" }));
         setResourceError((current) => ({ ...current, [key]: error instanceof Error ? error.message : "تعذر تحميل البيانات" }));
       }
@@ -1276,7 +1286,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       }
       if (id === "resources") return (machines || []).filter((item) => item.name.toLowerCase().includes(needle)).length;
       if (id === "parties") return (parties || []).filter((item) => item.name.toLowerCase().includes(needle)).length;
-      if (id === "finance") return PAYMENT_METHODS.filter((item) => item.label.toLowerCase().includes(needle)).length;
+      if (id === "finance") return paymentMethods.filter((item) => item.label.toLowerCase().includes(needle)).length;
       if (id === "security") return (auditRows || []).filter((item) => `${AUDIT_ACTION_LABELS[item.action] || item.action} ${item.entity_type || ""}`.toLowerCase().includes(needle)).length;
       if (id === "adminMail") return "بريد المسؤول استعادة كلمة المرور الأمان".includes(needle) ? 1 : 0;
       if (id === "overview") return users.filter((item) => `${item.username} ${item.fullName} ${item.role}`.toLowerCase().includes(needle)).length + roles.filter((item) => `${roleLabel(item.name)} ${item.description}`.toLowerCase().includes(needle)).length;
@@ -1735,18 +1745,37 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       </div>
       <h3 className="settings-subtitle">طرق الدفع</h3>
       <div className="settings-grid-cards">
-        {PAYMENT_METHODS.filter((item) => !query || item.label.toLowerCase().includes(normalizeText(query))).map((item) => (
+        {paymentMethods.filter((item) => !query || item.label.toLowerCase().includes(normalizeText(query))).map((item) => (
           <div className="settings-mini-card" key={item.value}>
             <div className="settings-mini-head">
               <WalletCards size={18} />
               <strong>{item.label}</strong>
-              <span className="badge badge-gray">{item.value}</span>
+              {remote ? (
+                <button type="button" className="ghost-btn compact" disabled={methodBusy || paymentMethods.length === 1} onClick={() => setDeletingMethod(item)}>حذف</button>
+              ) : null}
             </div>
           </div>
         ))}
       </div>
+      {remote ? (
+        <form className="settings-toolbar settings-method-add" onSubmit={(event) => { event.preventDefault(); if (newMethod.trim()) void changeMethods("/api/payment-methods", { method: "POST", body: JSON.stringify({ label: newMethod.trim() }) }); }}>
+          <input value={newMethod} onChange={(event) => setNewMethod(event.target.value)} placeholder="اسم طريقة دفع جديدة" maxLength={40} aria-label="اسم طريقة دفع جديدة" />
+          <button type="submit" className="primary-btn compact" disabled={methodBusy || !newMethod.trim()}>إضافة</button>
+        </form>
+      ) : null}
+      {methodError ? <p className="tab-confirm-error">{methodError}</p> : null}
+      {deletingMethod ? (
+        <ConfirmDialog title="حذف طريقة دفع" message={`متأكد إنك عايز تحذف «${deletingMethod.label}»؟ الدفعات القديمة هتفضل زي ما هي.`} confirmLabel="حذف" tone="danger" busy={methodBusy}
+          onConfirm={() => void changeMethods(`/api/payment-methods/${encodeURIComponent(deletingMethod.value)}`, { method: "DELETE" })} onCancel={() => setDeletingMethod(null)} />
+      ) : null}
       <h3 className="settings-subtitle">الفترات الشهرية</h3>
-      {periods === null ? (
+      {periods === null && resourceStatus.periods === "error" ? (
+        <div className="settings-alert info">
+          <CircleAlert size={18} />
+          <span>الفترات محتاجة كلمة مرور الصيانة: افتح «مصروفات وإيرادات» بيها الأول.{resourceError.periods && !resourceError.periods.includes("الصيانة") ? ` (${resourceError.periods})` : ""}</span>
+          <button type="button" className="ghost-btn compact" onClick={() => void loadResource("periods", true)}>إعادة المحاولة</button>
+        </div>
+      ) : periods === null ? (
         <div className="settings-loading">
           <Loader2 size={20} className="spin" />
           <span>جارٍ تحميل الفترات...</span>

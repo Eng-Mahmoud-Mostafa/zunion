@@ -1,3 +1,4 @@
+import { getPaymentMethods } from "./paymentMethods.js";
 import crypto from "node:crypto";
 import { isAccountDate } from "./accountDates.js";
 import { query, tx } from "./db.js";
@@ -513,21 +514,12 @@ export async function openNewPeriod(
   });
 }
 
-const PAYMENT_METHODS: Record<string, string> = {
-  cash: "كاش",
-  bank_transfer: "تحويل بنكي",
-  instapay: "انستا باي",
-  wallet: "محفظة",
-  deferred: "آجل",
-  other: "أخرى",
-};
-
 export async function recordPayment(
   customerId: string,
   input: { amount: number; date: string; method: string; notes: string; clientKey: string; expectedPeriodId?: string | null; createdBy: string },
 ) {
   const amount = Math.round(input.amount * 100) / 100;
-  const methodLabel = PAYMENT_METHODS[input.method] ?? "";
+  const methodLabel = (await getPaymentMethods()).find((method) => method.value === input.method)?.label ?? "";
   const description = [methodLabel ? `طريقة الدفع: ${methodLabel}` : "", input.notes.trim()].filter(Boolean).join(" — ");
   await ensurePeriodTables(poolRunner);
   const accountId = await ensureCustomerAccount(customerId);
@@ -548,8 +540,6 @@ export async function recordPayment(
     expectedPeriodId: input.expectedPeriodId ?? null,
   });
 }
-
-export const PAYMENT_METHOD_KEYS = Object.keys(PAYMENT_METHODS);
 
 /** Read the original receipt once in finance/reports; never mirror it into transactions.
  * Order-linked receipts retain the existing order finance flow. Internal transfers

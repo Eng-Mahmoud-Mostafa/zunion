@@ -10915,3 +10915,6 @@ a.cl-pill.red:hover { background: #b80f19; }
   .settings-nav-heading { display: none; }
   .settings-page .settings-nav-item { width: auto; white-space: nowrap; }
 }
+.settings-page .settings-method-add { margin-top: 14px; }
+.settings-page .settings-method-add input { height: 42px; min-width: 240px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+.settings-page .settings-mini-head strong { flex: 1 1 auto; }
