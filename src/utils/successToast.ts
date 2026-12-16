@@ -39,7 +39,8 @@ export function installSuccessToasts() {
   window.fetch = async (input, init) => {
     const response = await send(input, init);
     const method = (init?.method ?? "GET").toUpperCase();
-    if (response.ok && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    const quietSave = Boolean((init as { quiet?: boolean } | undefined)?.quiet);
+    if (response.ok && !quietSave && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
       const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
       if (url.origin === window.location.origin && url.pathname.startsWith("/api/") && !quiet.test(url.pathname)) {
         showToast(messageFor(method, url.pathname));

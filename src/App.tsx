@@ -5123,7 +5123,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
       const ok = await saveExistingDraft();
       if (ok) {
         resetForNextOrder();
-        setDraftNotice("تم حفظ الأوردر مؤقتًا بحمد الله");
+        setDraftNotice("تم حفظ الأوردر مؤقتًا بحمد الله"); showToast("تم الحفظ بحمد الله");
         onDraftCompleted?.();
       }
       return ok;
@@ -5179,7 +5179,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
         setForm((current) => calculate({ ...current, id: saved.id, order_number: saved.order_number, updated_at: new Date().toISOString() }));
         baselineRef.current = null;
       }
-      setDraftNotice("تم حفظ الأوردر مؤقتًا بحمد الله");
+      setDraftNotice("تم حفظ الأوردر مؤقتًا بحمد الله"); showToast("تم الحفظ بحمد الله");
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "تعذر حفظ المسودة. حاول مرة أخرى.");
       setSaving(false);
@@ -10129,7 +10129,7 @@ function ZunionApp() {
     return { ...order, operationItems: nextItems };
   }
 
-  async function persistOrder(order: Order): Promise<Order> {
+  async function persistOrder(order: Order, quiet = false): Promise<Order> {
     const exists = orders.some((o) => o.id === order.id) || Boolean(externalOrders[order.id]);
     let orderWithRefs: Order;
     try {
@@ -10138,9 +10138,11 @@ function ZunionApp() {
       throw new Error("تعذر رفع صورة الأوردر. تحقق من الاتصال وأعد المحاولة.");
     }
     const body = JSON.stringify(orderToApi(orderWithRefs));
+    // Draft autosaves run while typing, so they must not pop the "saved" message.
+    const send = { body, quiet };
     if (exists) {
       try {
-        await backendJson(`/api/orders/${encodeURIComponent(order.id)}`, { method: "PUT", body });
+        await backendJson(`/api/orders/${encodeURIComponent(order.id)}`, { method: "PUT", ...send });
         return orderWithRefs;
       } catch (error) {
         // Only an order the backend has never seen may fall back to create. Any other
@@ -10149,12 +10151,12 @@ function ZunionApp() {
         if ((error as { status?: number }).status !== 404) throw error;
       }
     }
-    const result = await backendJson<{ id: string; order_number?: string; created?: boolean }>("/api/orders", { method: "POST", body });
+    const result = await backendJson<{ id: string; order_number?: string; created?: boolean }>("/api/orders", { method: "POST", ...send });
     if (result.created === false) {
       // The server already had this id (an earlier attempt landed but its answer was lost),
       // and create never rewrites an existing order. Send the latest values as an edit so a
       // retry cannot report a save that dropped them.
-      await backendJson(`/api/orders/${encodeURIComponent(result.id)}`, { method: "PUT", body });
+      await backendJson(`/api/orders/${encodeURIComponent(result.id)}`, { method: "PUT", ...send });
     }
     return { ...orderWithRefs, id: result.id, order_number: result.order_number || orderWithRefs.order_number };
   }
@@ -10191,7 +10193,7 @@ function ZunionApp() {
 
   async function saveDraftOrder(order: Order): Promise<Order> {
     const previous = orders.find((o) => o.id === order.id);
-    const saved = await persistOrder(order);
+    const saved = await persistOrder(order, true);
     setOrdersLocal((current) => {
       const prev = current.find((o) => o.id === saved.id);
       return prev ? current.map((o) => o.id === saved.id ? saved : o) : [saved, ...current];
