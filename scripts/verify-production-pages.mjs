@@ -60,7 +60,7 @@ try {
       if (await page(`!!document.querySelector('[data-order-row-id="${stage}-existing"]')`)) break;
       await sleep(200);
     }
-    check(`${stage}: existing done row has Finish action`, await page(`document.querySelector('[data-order-row-id="${stage}-existing"] .ws-hd-end')?.textContent.trim() === 'إنهاء'`));
+    check(`${stage}: existing done row has Finish action`, await page(`document.querySelector('[data-order-row-id="${stage}-existing"] .ws-hd-end')?.textContent.trim() === 'الحمد لله انتهى'`));
     check(`${stage}: transferred row excluded`, await page(`!document.querySelector('[data-order-row-id="${stage}-transferred"]')`));
     await page(`document.querySelector('[data-order-row-id="${stage}-existing"] .ws-hd-end')?.click()`);
     await sleep(250);

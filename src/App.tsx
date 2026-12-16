@@ -7263,7 +7263,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       { key: "orderNumber", label: "رقم الأوردر", cls: "ws-hd ws-hd-num", rowSpan: 2 },
       { key: "client", label: "اسم العميل", cls: "ws-hd", rowSpan: 2 },
       { key: "party", label: "طرف", cls: "ws-hd", rowSpan: 2 },
-      { key: "type", label: "النوع", cls: "ws-hd", rowSpan: 2 },
+      { key: "type", label: "نوع الأوردر", cls: "ws-hd", rowSpan: 2 },
       { key: "color", label: "اللون", cls: "ws-hd", rowSpan: 2 },
       { key: "logo", label: "اللوجو", cls: "ws-hd ws-hd-logo", rowSpan: 2 },
       { key: "quantity", label: "العدد", cls: "ws-hd ws-hd-qty", rowSpan: 2 },
@@ -7336,7 +7336,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
                     {sewingCellFeedback(row.id)}
                   </td>
                   <td className="ws-cell-action">
-                    <button type="button" className="ws-cell-edit ws-hd-end" disabled={Boolean(cellSaving[`${row.id}:complete`])} onClick={() => completeProduction(row.id, "sewing")}>إنهاء</button>
+                    <button type="button" className="ws-cell-edit ws-hd-end" disabled={Boolean(cellSaving[`${row.id}:complete`])} onClick={() => completeProduction(row.id, "sewing")}>الحمد لله انتهى</button>
                     {completionFeedback(row.id)}
                   </td>
                 </tr>
@@ -7416,7 +7416,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       { key: "orderNumber", label: "رقم الأوردر", cls: "ws-hd ws-hd-num", rowSpan: 2 },
       { key: "client", label: "اسم العميل", cls: "ws-hd", rowSpan: 2 },
       { key: "party", label: "طرف", cls: "ws-hd", rowSpan: 2 },
-      { key: "type", label: "النوع", cls: "ws-hd", rowSpan: 2 },
+      { key: "type", label: "نوع الأوردر", cls: "ws-hd", rowSpan: 2 },
       { key: "color", label: "اللون", cls: "ws-hd", rowSpan: 2 },
       { key: "logo", label: "اللوجو", cls: "ws-hd ws-hd-logo", rowSpan: 2 },
       { key: "quantity", label: "العدد", cls: "ws-hd ws-hd-qty", rowSpan: 2 },
@@ -7489,7 +7489,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
                     {printingCellFeedback(row.id)}
                   </td>
                   <td className="ws-cell-action">
-                    <button type="button" className="ws-cell-edit ws-hd-end" disabled={Boolean(cellSaving[`${row.id}:complete`])} onClick={() => completeProduction(row.id, "printing")}>إنهاء</button>
+                    <button type="button" className="ws-cell-edit ws-hd-end" disabled={Boolean(cellSaving[`${row.id}:complete`])} onClick={() => completeProduction(row.id, "printing")}>الحمد لله انتهى</button>
                     {completionFeedback(row.id)}
                   </td>
                 </tr>
@@ -7576,7 +7576,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       { key: "deliveryDate", label: "تاريخ التسليم", cls: "ws-hd ws-hd-date" },
       { key: "client", label: "اسم العميل", cls: "ws-hd" },
       { key: "party", label: "طرف", cls: "ws-hd" },
-      { key: "type", label: "النوع", cls: "ws-hd" },
+      { key: "type", label: "نوع الأوردر", cls: "ws-hd" },
       { key: "color", label: "اللون", cls: "ws-hd" },
       { key: "logo", label: "اللوجو", cls: "ws-hd ws-hd-logo" },
       { key: "quantity", label: "العدد", cls: "ws-hd ws-hd-qty" },
@@ -7920,7 +7920,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       { key: "orderNumber", label: "رقم الأوردر", cls: "ws-hd ws-hd-num", rowSpan: 2 },
       { key: "client", label: "اسم العميل", cls: "ws-hd", rowSpan: 2 },
       { key: "party", label: "طرف", cls: "ws-hd", rowSpan: 2 },
-      { key: "type", label: "النوع", cls: "ws-hd", rowSpan: 2 },
+      { key: "type", label: "نوع الأوردر", cls: "ws-hd", rowSpan: 2 },
       { key: "color", label: "اللون", cls: "ws-hd", rowSpan: 2 },
       { key: "logo", label: "اللوجو", cls: "ws-hd ws-hd-logo", rowSpan: 2 },
       { key: "quantity", label: "العدد", cls: "ws-hd ws-hd-qty", rowSpan: 2 },
@@ -7992,7 +7992,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
                     {cellFeedback(row.id, "worker")}
                   </td>
                   <td className={`ws-cell-action${row.started ? " ws-tam-on" : ""}`}>
-                    <button type="button" className="ws-cell-edit" onClick={() => saveStatus(row.id, row.started ? "SENT_TO_WORKER" : "WORKER_STARTED", "started")}>{row.started ? "تم" : "بدء"}</button>
+                    <button type="button" className="ws-cell-edit" onClick={() => saveStatus(row.id, row.started ? "SENT_TO_WORKER" : "WORKER_STARTED", "started")}>{row.started ? "نبدأ بسم الله" : "بدء"}</button>
                   </td>
                   <td className="ws-problem">
                     {problemEditId === row.id ? (
@@ -8011,7 +8011,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
                     {cellFeedback(row.id, "problem")}
                   </td>
                   <td className="ws-cell-action">
-                    <button type="button" className="ws-cell-edit ws-hd-end" disabled={row.finished || Boolean(cellSaving[`${row.id}:finished`])} onClick={() => saveStatus(row.id, "WORKER_DONE", "finished")}>إنهاء</button>
+                    <button type="button" className="ws-cell-edit ws-hd-end" disabled={row.finished || Boolean(cellSaving[`${row.id}:finished`])} onClick={() => saveStatus(row.id, "WORKER_DONE", "finished")}>الحمد لله انتهى</button>
                   </td>
                 </tr>
               ))}

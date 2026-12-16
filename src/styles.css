@@ -10938,3 +10938,4 @@ a.cl-pill.red:hover { background: #b80f19; }
 .tool-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .tool-line { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 html[data-theme="dark"] .tools-list, html[data-theme="dark"] .tool-window { background: #1a202c; color: #e8edf5; }
+.ws-table .ws-cell-edit:not(.ws-problem-text) { white-space: nowrap; }
