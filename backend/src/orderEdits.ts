@@ -28,7 +28,6 @@ export const ORDER_EDIT_FIELDS: ReadonlyArray<readonly [string, string]> = [
   ["status", "الحالة"],
   ["work_stage", "المرحلة"],
   ["notes", "ملاحظات"],
-  ["message_text", "رسالة العميل"],
   ["quality_notes", "ملاحظات الجودة"],
   ["damaged_pieces", "القطع التالفة"],
   ["production_notes", "ملاحظات التشغيل"],

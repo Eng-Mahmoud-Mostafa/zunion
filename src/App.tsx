@@ -2124,7 +2124,6 @@ function buildAlerts(orders: Order[], includeFinancial = true): Alert[] {
     if (diff < 0 && order.order_status !== "تم التسليم") alerts.push({ label: "متأخر", order, tone: "late" });
     if (diff === 0 && order.order_status !== "تم التسليم") alerts.push({ label: "تسليم اليوم", order });
     if (diff === 1 && order.order_status !== "تم التسليم") alerts.push({ label: "تسليم غدا", order });
-    if (order.order_status === "جاهز" && !order.client_message.trim()) alerts.push({ label: "جاهز ولم يتم إبلاغ العميل", order });
     if (includeFinancial && order.remaining > 0) alerts.push({ label: "يوجد باقي حساب", order });
     if (Date.now() - new Date(order.updated_at || order.created_at || Date.now()).getTime() > 3 * 86400000 && order.order_status !== "تم التسليم") alerts.push({ label: "متوقف في نفس المرحلة", order, tone: "late" });
     return alerts;
@@ -2600,7 +2599,6 @@ const ordersListHeaders = [
   "حالة التشغيل",
   "حالة التشطيب",
   "شغل جاهز",
-  "رسالة العميل",
 ] as const;
 
 const finishListHeaders = [
@@ -2627,7 +2625,7 @@ const trackingListHeaders = ordersListHeaders;
  * header and the body sizes every column identically and each heading sits exactly
  * above its values. Index order matches the matching *Headers array.
  */
-const ordersListColWidths = [220, 120, 140, 150, 110, 90, 90, 90, 80, 130, 130, 110, 170];
+const ordersListColWidths = [220, 120, 140, 150, 110, 90, 90, 90, 80, 130, 130, 110];
 const finishListColWidths = [240, 150, 130, 150, 90, 90, 80, 140, 130, 110];
 function colWidthsFor(headers: readonly string[]): number[] {
   if (headers === finishListHeaders) return finishListColWidths;
@@ -3111,7 +3109,6 @@ function ordersListPrintRow(order: OrdersListRecord) {
     normalizedOperationStatus(order.operation_status),
     normalizedFinishingStatus(order.finishing_status),
     orderReadyStatus(order),
-    valueText(order.client_message || order.message_text),
   ];
 }
 
@@ -3453,10 +3450,9 @@ function OrderDetailsDrawer({ open, onClose, order, customers, setOrders, sessio
               {order.quality_notes && <div className="od-note"><span className="od-note-label">الجودة</span><p>{order.quality_notes}</p></div>}
               {order.production_notes && <div className="od-note"><span className="od-note-label">ملاحظات التشغيل</span><p>{order.production_notes}</p></div>}
               {order.finishing_notes && <div className="od-note"><span className="od-note-label">ملاحظات التشطيب</span><p>{order.finishing_notes}</p></div>}
-              {order.client_message && <div className="od-note"><span className="od-note-label">رسالة العميل</span><p>{order.client_message}</p></div>}
               {order.notes && <div className="od-note"><span className="od-note-label">ملاحظات</span><p>{order.notes}</p></div>}
               {order.internal_notes && <div className="od-note"><span className="od-note-label">ملاحظات داخلية</span><p>{order.internal_notes}</p></div>}
-              {!order.quality_notes && !order.production_notes && !order.finishing_notes && !order.client_message && !order.notes && !order.internal_notes && <p className="cd-empty">لا توجد ملاحظات</p>}
+              {!order.quality_notes && !order.production_notes && !order.finishing_notes && !order.notes && !order.internal_notes && <p className="cd-empty">لا توجد ملاحظات</p>}
             </div>
           )}
         </div>
@@ -3601,7 +3597,7 @@ function orderSearchFields(order: Order, customer?: Customer): string[] {
     order.customParty, order.paymentMethod, order.materialsStatus,
     order.delivery_date, order.order_status, order.operation_status, order.finishing_status,
     order.workStage, order.workflow_stage, order.notes, order.internal_notes,
-    order.production_notes, order.finishing_notes, order.quality_notes, order.client_message, order.details,
+    order.production_notes, order.finishing_notes, order.quality_notes, order.details,
     order.logo_place,
     order.logoName,
     customer?.email, customer?.address,
@@ -4280,7 +4276,6 @@ function OrdersListRow({ order, onCustomerClick, onOrderClick, highlight }: { or
       <td><span className={listBadgeClass(operationStatus)}>{operationStatus}</span></td>
       <td><span className={listBadgeClass(finishingStatus)}>{finishingStatus}</span></td>
       <td><span className={listBadgeClass(readyStatus)}>{readyStatus}</span></td>
-      <td>{valueText(order.client_message || order.message_text)}</td>
     </tr>
   );
 }

@@ -263,7 +263,6 @@ function orderQrPage(row: Record<string, unknown>) {
   const hasLogo = methodRows.some((item) => item.logo) || legacyLogo;
   const detailsText = String(row.details ?? "").trim();
   const notesText = String(row.notes ?? "").trim();
-  const messageText = String(row.message_text ?? "").trim();
   const qualityText = String(row.quality_notes ?? "").trim();
 
   const infoRows = [
@@ -297,7 +296,6 @@ function orderQrPage(row: Record<string, unknown>) {
     </section>
     ${detailsText ? `<section class="sec"><h3>التفاصيل</h3><div class="box">${safeHtml(detailsText)}</div></section>` : ""}
     ${notesText ? `<section class="sec"><h3>ملاحظات</h3><div class="box">${safeHtml(notesText)}</div></section>` : ""}
-    ${messageText ? `<section class="sec"><h3>رسالة العميل</h3><div class="box">${safeHtml(messageText)}</div></section>` : ""}
     ${qualityText ? `<section class="sec"><h3>ملاحظات الجودة</h3><div class="box">${safeHtml(qualityText)}</div></section>` : ""}`;
 
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>${safeHtml(`بيانات الأوردر ${row.order_number ?? ""}`)}</title>
