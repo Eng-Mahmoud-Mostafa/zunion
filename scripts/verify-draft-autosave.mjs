@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { launch, connect, evaluate, cleanup } from "./cdp.mjs";
 
 // Seed a complete order even when the local database is empty.
-const emptyDraft = Function("return (" + readFileSync("src/App.tsx", "utf8").match(/const emptyOrder: Order = (\{[\s\S]*?\n\});/)[1] + ")")();
+const emptyDraft = Function("return (" + readFileSync("src/app/shared.tsx", "utf8").match(/const emptyOrder: Order = (\{[\s\S]*?\n\});/)[1] + ")")();
 const base = process.env.BASE_URL || "http://127.0.0.1:5195";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let child, cdp;

@@ -33,6 +33,7 @@ import { isReservedRoleName, roleUpdateRejection, validatePermissions, type Perm
 import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
 import { ensureSeededUsers } from "./seed.js";
 import { ensureSchema } from "./ensureSchema.js";
+import { orderScope } from "./orderScope.js";
 import { financeChanged, privateNotice, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
 import { findTrackedOrders, searchTerm, trackingPage } from "./tracking.js";
 import { STOCK_REQUEST_SELECT, stockAdjustSchema, stockRejectSchema, stockRequestSchema } from "./stock.js";
@@ -184,12 +185,6 @@ function sanitizeFileName(name: string) {
 
 function param(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value ?? "";
-}
-
-function orderVisibility(role: UserRole) {
-  if (role === "Worker") return " where work_stage = 'operation'";
-  if (role === "Finish") return " where work_stage = 'finishing'";
-  return "";
 }
 
 function workStageFromStatus(status: string) {
@@ -1751,11 +1746,10 @@ app.delete("/api/roles/:id", requireAppPermission("roles.delete"), async (req, r
 });
 
 app.get("/api/orders", requireAuth, async (req, res) => {
-  const where = orderVisibility(req.user!.role);
   const { search = "", status = "", workStage = "", delivery_date = "", source_party = "", type = "", draft = "" } = req.query as Record<string, string>;
   const filters: string[] = [];
   const params: unknown[] = [];
-  if (where) filters.push(where.replace(" where ", ""));
+  filters.push(orderScope(loadAppSessionCookie(req)));
   if (search) {
     params.push(`%${search}%`);
     filters.push(`(order_number ilike $${params.length} or customer_name_snapshot ilike $${params.length} or phone_snapshot ilike $${params.length})`);
@@ -1800,7 +1794,7 @@ app.get("/api/orders", requireAuth, async (req, res) => {
  */
 app.get("/api/orders/archive", requireAuth, async (req, res) => {
   const { order_number = "", customer = "", type = "", from = "", to = "" } = req.query as Record<string, string>;
-  const filters: string[] = ["work_stage = 'completed'", "draft = false"];
+  const filters: string[] = ["work_stage = 'completed'", "draft = false", orderScope(loadAppSessionCookie(req))];
   const params: unknown[] = [];
   if (order_number) {
     params.push(`%${order_number}%`);
@@ -2051,6 +2045,9 @@ app.put("/api/orders/:id", requireAuth, requireRole("Master", "Helper", "Operato
 });
 
 app.get("/api/orders/:id/history", requireAuth, async (req, res) => {
+  const record = await loadOrder(param(req.params.id));
+  if (!record) return res.status(404).json({ message: "Order not found" });
+  if (!await canReadOrderRecord(req, record)) return res.status(403).json({ message: "Forbidden" });
   const history = await loadOrderHistory(param(req.params.id));
   if (!history) return res.status(404).json({ message: "Order not found" });
   if (!financialAllowed(req)) {
@@ -2732,11 +2729,12 @@ app.get("/api/orders/:id/print", requireAuth, requireRole("Master", "Helper", "O
   const id = param(req.params.id);
   const order = await loadOrder(id);
   if (!order) return res.status(404).send("Order not found");
+  if (!await canReadOrderRecord(req, order)) return res.status(403).send("Forbidden");
   await audit(req.user!, "ORDER_PRINTED", "orders", id);
   res.type("html").send(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${order.order_number}</title><style>
     body{font-family:Arial,Tahoma,sans-serif;margin:32px;color:#222}.header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #ed1c24;padding-bottom:16px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:24px}.box{border:1px solid #ddd;padding:12px;border-radius:6px}.sign{height:80px}.print{background:#ed1c24;color:white;border:0;border-radius:6px;padding:10px 20px}@media print{.print{display:none}body{margin:12mm}.box{break-inside:avoid}}
   </style></head><body><button class="print" onclick="print()">طباعة</button><div class="header"><h1>Zunion</h1><h2>أمر شغل</h2></div><div class="grid">
-    ${Object.entries(order).map(([key, value]) => `<div class="box"><strong>${key}</strong><br>${value ?? ""}</div>`).join("")}
+    ${Object.entries(stripFinancial(order, req)).map(([key, value]) => `<div class="box"><strong>${key}</strong><br>${value ?? ""}</div>`).join("")}
     <div class="box sign">توقيع التشغيل</div><div class="box sign">توقيع التشطيب</div>
   </div></body></html>`);
 });
@@ -2766,6 +2764,9 @@ app.post("/api/orders/:id/files", requireAuth, requireRole("Master", "Helper", "
 app.get("/api/orders/:id/files/:fileId", requireAuth, async (req, res) => {
   const id = param(req.params.id);
   const fileId = param(req.params.fileId);
+  const order = await loadOrder(id);
+  if (!order) return res.status(404).json({ message: "File not found" });
+  if (!await canReadOrderRecord(req, order)) return res.status(403).json({ message: "Forbidden" });
   const { rows } = await query<{ path: string; original_name: string }>("select path, original_name from order_files where id=$1 and order_id=$2", [fileId, id]);
   if (!rows[0]) return res.status(404).json({ message: "File not found" });
   res.download(path.join(config.uploadDir, rows[0].path), rows[0].original_name);
@@ -3321,7 +3322,8 @@ app.get("/api/search/orders", requireAuth, async (req, res) => {
   const search = String(req.query.q ?? "");
   const params = search ? [`%${search}%`] : [];
   const where = search ? "where o.order_number ilike $1 or o.customer_name_snapshot ilike $1 or o.customer_code_snapshot ilike $1 or o.phone_snapshot ilike $1 or o.source_party ilike $1 or i.product_name ilike $1" : "";
-  const { rows } = await query(`select distinct o.* from orders o left join order_items i on i.order_id=o.id ${where} order by created_at desc`, params);
+  const scope = orderScope(loadAppSessionCookie(req));
+  const { rows } = await query(`select distinct o.* from orders o left join order_items i on i.order_id=o.id ${where ? `${where.replace("where ", "where (")}) and ${scope}` : `where ${scope}`} order by created_at desc`, params);
   res.json({ orders: (await resolveOrderCreators(rows)).map((row) => stripFinancial(row, req)) });
 });
 
@@ -3331,13 +3333,11 @@ app.get("/api/search", requireAuth, async (req, res) => {
   const empty = { orders: [], ordersTotal: 0, customers: [], customersTotal: 0, products: [], productsTotal: 0, users: [], usersTotal: 0 };
   if (!q) return res.json(empty);
   const pattern = `%${q}%`;
-  const role = req.user!.role;
-
-  const visibility = orderVisibility(role);
+  const session = loadAppSessionCookie(req);
+  const may = (key: PermissionKey) => appSessionHasPermission(session, key);
   const orderSearch = "(o.order_number ilike $1 or o.customer_name_snapshot ilike $1 or o.customer_code_snapshot ilike $1 or o.phone_snapshot ilike $1 or o.source_party ilike $1 or o.product_name_snapshot ilike $1 or o.type ilike $1 or o.notes ilike $1 or o.message_text ilike $1 or o.quality_notes ilike $1 or o.production_notes ilike $1 or o.finishing_notes ilike $1 or to_char(o.delivery_date,'DD-MM-YYYY') ilike $1 or cast(o.delivery_date as text) ilike $1 or cast(o.status as text) ilike $1 or cast(o.work_stage as text) ilike $1)";
-  const orderFilters = [orderSearch];
+  const orderFilters = [orderSearch, orderScope(session)];
   const orderParams: unknown[] = [pattern];
-  if (visibility) orderFilters.push(visibility.replace(/^ where /, ""));
   const orderWhere = `where ${orderFilters.join(" and ")}`;
 
   const customerSearch = "(c.name ilike $1 or c.code ilike $1 or c.phone ilike $1 or c.email ilike $1 or c.address ilike $1 or c.source_party ilike $1 or c.notes ilike $1)";
@@ -3358,12 +3358,12 @@ app.get("/api/search", requireAuth, async (req, res) => {
   res.json({
     orders: (await resolveOrderCreators(orders.rows)).map((row) => stripFinancial(row, req)),
     ordersTotal: orderCount.rows[0]?.n ?? 0,
-    customers: customers.rows,
-    customersTotal: customerCount.rows[0]?.n ?? 0,
-    products: products.rows,
-    productsTotal: productCount.rows[0]?.n ?? 0,
-    users: users.rows,
-    usersTotal: userCount.rows[0]?.n ?? 0,
+    customers: may("customers.view") ? customers.rows : [],
+    customersTotal: may("customers.view") ? customerCount.rows[0]?.n ?? 0 : 0,
+    products: may("products.view") ? products.rows : [],
+    productsTotal: may("products.view") ? productCount.rows[0]?.n ?? 0 : 0,
+    users: may("users.view") ? users.rows : [],
+    usersTotal: may("users.view") ? userCount.rows[0]?.n ?? 0 : 0,
   });
 });
 
@@ -3443,7 +3443,7 @@ app.get("/api/reports/monthly-summary", requireAppPermission("reports.view"), (_
 });
 
 app.get("/api/dashboard/summary", requireAuth, async (req, res) => {
-  const where = orderVisibility(req.user!.role);
+  const where = `where ${orderScope(loadAppSessionCookie(req))}`;
   const { rows } = await query(`select
     count(*)::int as total_orders,
     count(*) filter (where status='NEW')::int as new_orders,
@@ -3453,14 +3453,14 @@ app.get("/api/dashboard/summary", requireAuth, async (req, res) => {
     count(*) filter (where status='DELIVERED')::int as delivered_orders,
     coalesce(sum(remaining),0) as total_unpaid_balance,
     count(*) filter (where delivery_date in (current_date, current_date + interval '1 day'))::int as today_tomorrow_deliveries
-    from orders ${where}`);
+    from orders o ${where}`);
   res.json({ summary: stripFinancial(rows[0], req) });
 });
 
 app.get("/api/dashboard/alerts", requireAuth, async (req, res) => {
-  const where = orderVisibility(req.user!.role);
+  const where = `where ${orderScope(loadAppSessionCookie(req))}`;
   const { rows } = await query(`select id, order_number, customer_name_snapshot, delivery_date, status, remaining, updated_at
-    from orders ${where}
+    from orders o ${where}
     order by delivery_date asc nulls last`);
   const now = Date.now();
   const alerts = rows.flatMap((order) => {

@@ -16,7 +16,7 @@ const permissions = [
   "customers.edit",
   "customers.print",
 ];
-const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import FinancialWorkspaces from './src/components/FinancialWorkspaces';import {FinancePageModern} from './src/App';import CustomerLedgerPage from './src/components/CustomerLedgerPage';import './src/styles.css';
+const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import FinancialWorkspaces from './src/components/FinancialWorkspaces';import {FinancePageModern} from './src/app/finance';import CustomerLedgerPage from './src/components/CustomerLedgerPage';import './src/styles.css';
 const session={role:'Master',username:'test',email:'test@isolated.invalid',fullName:'Local review',permissions:${JSON.stringify(permissions)}};
 createRoot(document.getElementById('root')).render(<FinancialWorkspaces renderTransactions={(period,permissions)=><FinancePageModern session={{...session,permissions}} period={period} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>);`;
 const bundle = await build({
@@ -32,10 +32,9 @@ const bundle = await build({
     {
       name: "finance-export",
       setup(b) {
-        b.onLoad({ filter: /[\\/]src[\\/]App\.tsx$/ }, () => ({
+        b.onLoad({ filter: /[\\/]src[\\/]app[\\/]finance\.tsx$/ }, () => ({
           contents:
-            readFileSync("src/App.tsx", "utf8") +
-            "\nexport {FinancePageModern};",
+            readFileSync("src/app/finance.tsx", "utf8"),
           loader: "tsx",
         }));
       },
