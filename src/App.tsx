@@ -668,6 +668,7 @@ function limitedToSectionsOnly(session: Session | null) {
 function canAccessView(session: Session | null, view: View) {
   // Opening one order from the production screens needs only «orders.open»; the full orders list still needs «orders.view».
   if (view === "editOrder") return hasPermission(session, "orders.view") || hasPermission(session, "orders.open") || hasPermission(session, "orders.openFinishing");
+  if (view === "archive") return hasPermission(session, "operation.view") || hasPermission(session, "orders.view");
   const key = routePermissions[view];
   return !key || hasPermission(session, key);
 }
@@ -6822,7 +6823,7 @@ function OrdersInfiniteList({ headers, columns, rows, total, colSpan, rowLimit, 
   );
 }
 
-function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustomerClick, onOrderClick, onFinished, goToOrderId, onGoToOrderHandled, onDistribute }: { orders: Order[]; setOrders: React.Dispatch<React.SetStateAction<Order[]>>; session: Session; queue?: "worker" | "finish" | "sewing" | "printing"; machines?: MachineRecord[]; onCustomerClick?: (code: string, name: string) => void; onOrderClick?: (orderId: string) => void; onFinished?: (orderId: string) => void; goToOrderId?: string | null; onGoToOrderHandled?: () => void; onDistribute?: () => void }) {
+function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustomerClick, onOrderClick, onFinished, goToOrderId, onGoToOrderHandled, onDistribute, hideFinished }: { orders: Order[]; setOrders: React.Dispatch<React.SetStateAction<Order[]>>; session: Session; queue?: "worker" | "finish" | "sewing" | "printing"; machines?: MachineRecord[]; onCustomerClick?: (code: string, name: string) => void; onOrderClick?: (orderId: string) => void; onFinished?: (orderId: string) => void; goToOrderId?: string | null; onGoToOrderHandled?: () => void; onDistribute?: () => void; hideFinished?: boolean }) {
   const [remoteOps, setRemoteOps] = useState<OperationStats | null>(null);
   const [remoteLoading, setRemoteLoading] = useState(Boolean(queue));
   const [remoteError, setRemoteError] = useState("");
@@ -7074,8 +7075,9 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
   const baseOrders = useMemo(() => {
     const nonDrafts = orders.filter((order) => !order.draft);
     if (queue === "finish") return nonDrafts.filter((order) => order.workStage === "finishing" || (order.workStage === "operation" && order.operation_status === "تم"));
-    return roleOrders(session.role, nonDrafts);
-  }, [orders, queue, session.role]);
+    // متابعة أوردرات leaves finished orders to الأرشيف; البحث still lists everything.
+    return roleOrders(session.role, hideFinished ? nonDrafts.filter((order) => order.workStage !== "completed") : nonDrafts);
+  }, [orders, queue, session.role, hideFinished]);
 
   const filtered = useMemo(() => {
     // Optional date range (tracking only): both ends inclusive, either end may be empty.
@@ -10312,6 +10314,7 @@ function ZunionApp() {
           { id: "drafts", label: "حفظ مؤقت", visible: true, icon: Clock },
           { id: "addCustomer", label: "إضافة عميل", visible: true, icon: UserPlus },
           { id: "orders", label: "متابعة أوردرات", visible: true, icon: ClipboardList },
+          { id: "archive", label: "أرشيف", visible: true, icon: Archive },
         ],
       },
       {
@@ -10320,7 +10323,6 @@ function ZunionApp() {
           { id: "worker", label: "تشغيل تطريز", visible: true, icon: Cog },
           { id: "print", label: "طباعه", visible: true, icon: Printer },
           { id: "sewing", label: "خياطه", visible: true, icon: Scissors },
-          { id: "archive", label: "أرشيف", visible: true, icon: Archive },
         ],
       },
       { id: "finish", label: "التشطيب", visible: true, icon: Wrench },
@@ -10476,7 +10478,7 @@ function ZunionApp() {
         return <SectionMenu section={section} canAccess={(nextView) => canAccessView(session, nextView)} onSelect={(nextView) => selectSidebarView(nextView)} />;
       }
       case "orders":
-        return <OrdersPage orders={orders} setOrders={setOrders} session={session} onCustomerClick={(code, name) => setCustomerDrawer({ code, name })} onOrderClick={onOrderNumberClickTracking} />;
+        return <OrdersPage orders={orders} setOrders={setOrders} session={session} hideFinished onCustomerClick={(code, name) => setCustomerDrawer({ code, name })} onOrderClick={onOrderNumberClickTracking} />;
       case "new":
         return <OrderForm customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveNew} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بحمد الله"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
       case "drafts":
@@ -10510,7 +10512,7 @@ function ZunionApp() {
       case "sewing":
         return <OrdersPage orders={orders} setOrders={setOrders} session={session} queue="sewing" goToOrderId={sewingGoOrderId} onGoToOrderHandled={() => setSewingGoOrderId(null)} onCustomerClick={(code, name) => setCustomerDrawer({ code, name })} onOrderClick={onOrderNumberClick} />;
       case "archive":
-        return <ArchivePage customers={customers} setOrders={setOrders} session={session} setView={(next) => openView(next)} onCustomerClick={(code, name) => setCustomerDrawer({ code, name })} onOrderClick={onOrderNumberClick} />;
+        return <ArchivePage customers={customers} setOrders={setOrders} session={session} setView={(next) => openView(next)} onCustomerClick={(code, name) => setCustomerDrawer({ code, name })} onOrderClick={onOrderNumberClickTracking} />;
       case "customers":
         return <CustomerAccounts orders={orders} customers={customers} session={session} setOrders={setOrders} parties={parties} onCustomerClick={(id) => { if (id && canAccessView(session, "customerLedger")) openView("customerLedger", id); }} onOrderClick={onOrderNumberClick} />;
       case "customerLedger":
