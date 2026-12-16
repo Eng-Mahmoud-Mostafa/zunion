@@ -1,6 +1,6 @@
 import SupplierLedgerPage from "./SupplierLedgerPage";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Lock } from "lucide-react";
+import { CalendarDays, ChevronLeft, Lock, Plus } from "lucide-react";
 import { DraggableDialog } from "./DraggableDialog";
 
 const months = [
@@ -23,6 +23,17 @@ type Status = {
   expiresAt: string | null;
   permissions: string[];
 };
+type Period = {
+  id: string;
+  kind: "week" | "month" | "quarter" | "year";
+  from_date: string;
+  to_date: string;
+  closed_at: string | null;
+};
+/** The period's last day; the server stores the day after it. */
+const lastDay = (date: string) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+const dayMonth = (date: string) => `${Number(date.slice(8))}/${Number(date.slice(5, 7))}`;
 type Workspace = {
   period: string;
   tab: number;
@@ -42,7 +53,8 @@ export default function FinancialWorkspaces({
 }: Props) {
   const [status, setStatus] = useState<Status | null>(null),
     [years, setYears] = useState<number[]>([]),
-    [year, setYear] = useState<number | null>(null);
+    [year, setYear] = useState<number | null>(null),
+    [periods, setPeriods] = useState<Period[]>([]);
   const [periodRevision,setPeriodRevision]=useState(0);
   useEffect(()=>{const refresh=()=>setPeriodRevision(value=>value+1);window.addEventListener('finance-period-changed',refresh);return()=>window.removeEventListener('finance-period-changed',refresh);},[]);
   const [windows, setWindows] = useState<Workspace[]>([]),
@@ -127,12 +139,32 @@ export default function FinancialWorkspaces({
         }
         const data = await r.json();
         setYears(data.years);
+        const current = new Date().getFullYear();
+        setYear((y) => y ?? (data.years.includes(current) ? current : (data.years[0] ?? null)));
       })
       .catch((err) => {
         if (!abort.signal.aborted) setError(err.message);
       });
     return () => abort.abort();
   }, [unlocked,periodRevision]);
+  // Opened weeks and months, shown on their month cards.
+  useEffect(() => {
+    if (!unlocked) return;
+    const abort = new AbortController();
+    fetch("/api/finance/periods", {
+      credentials: "include",
+      cache: "no-store",
+      signal: abort.signal,
+    })
+      .then(async (r) => {
+        if (!r.ok) throw new Error("تعذر تحميل الأسابيع المفتوحة");
+        setPeriods((await r.json()).periods);
+      })
+      .catch((err) => {
+        if (!abort.signal.aborted) setError(err.message);
+      });
+    return () => abort.abort();
+  }, [unlocked, periodRevision]);
   async function unlock(event: React.FormEvent) {
     event.preventDefault();
     if (busyRef.current) return;
@@ -170,8 +202,42 @@ export default function FinancialWorkspaces({
   }
   return (
     <div className="stack finance-workspaces" dir="rtl">
-      <section className="panel">
-        <h2>المصروفات والإيرادات</h2>
+      <section className="panel fp">
+        <div className="fp-head">
+          <h2>المصروفات والإيرادات</h2>
+          {unlocked && (
+            <form
+              className="fp-new-year"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const next = Number(newYear);
+                if (Number.isInteger(next) && next >= 2000 && next <= 2100) {
+                  setYears((ys) =>
+                    [...new Set([...ys, next])].sort((a, b) => b - a),
+                  );
+                  setYear(next);
+                  setNewYear("");
+                }
+              }}
+            >
+              <label>
+                بدء سنة أخرى
+                <input
+                  type="number"
+                  min="2000"
+                  max="2100"
+                  required
+                  value={newYear}
+                  onChange={(e) => setNewYear(e.target.value)}
+                />
+              </label>
+              <button className="fp-btn" type="submit">
+                <Plus size={16} />
+                اختيار السنة
+              </button>
+            </form>
+          )}
+        </div>
         {!status && (
           <button className="ghost-btn" onClick={() => void check()}>
             إعادة التحقق من الدخول
@@ -197,89 +263,103 @@ export default function FinancialWorkspaces({
         )}
         {unlocked && (
           <>
-            <h3>اختر السنة</h3>
-            <div className="finance-period-grid">
+            <div className="fp-row" role="group" aria-label="اختر السنة">
+              <span className="fp-label">السنة</span>
               {years.map((y) => (
                 <button
                   key={y}
                   type="button"
                   aria-pressed={year === y}
-                  className={year === y ? "primary-btn" : "ghost-btn"}
+                  className="fp-btn fp-year"
                   onClick={() => setYear(y)}
                 >
                   {y}
                 </button>
               ))}
             </div>
-            <form
-              className="finance-toolbar"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const next = Number(newYear);
-                if (Number.isInteger(next) && next >= 2000 && next <= 2100) {
-                  setYears((ys) =>
-                    [...new Set([...ys, next])].sort((a, b) => b - a),
-                  );
-                  setYear(next);
-                  setNewYear("");
-                }
-              }}
-            >
-              <label>
-                بدء سنة أخرى
-                <input
-                  type="number"
-                  min="2000"
-                  max="2100"
-                  required
-                  value={newYear}
-                  onChange={(e) => setNewYear(e.target.value)}
-                />
-              </label>
-              <button className="ghost-btn" type="submit">
-                اختيار السنة
-              </button>
-            </form>
             {windows.length > 0 && (
-              <>
-                <h3>النوافذ المفتوحة</h3>
-                <div className="finance-period-grid">
-                  {windows.map((w) => (
-                    <button
-                      key={w.period}
-                      className="ghost-btn"
-                      onClick={() =>
-                        setWindows((ws) =>
-                          ws.map((x) =>
-                            x.period === w.period
-                              ? { ...x, front: Date.now() }
-                              : x,
-                          ),
-                        )
-                      }
-                    >
-                      {months[Number(w.period.slice(5)) - 1]}{" "}
-                      {w.period.slice(0, 4)}
-                    </button>
-                  ))}
-                </div>
-              </>
+              <div className="fp-row">
+                <span className="fp-label">النوافذ المفتوحة</span>
+                {windows.map((w) => (
+                  <button
+                    key={w.period}
+                    type="button"
+                    className="fp-btn"
+                    onClick={() =>
+                      setWindows((ws) =>
+                        ws.map((x) =>
+                          x.period === w.period
+                            ? { ...x, front: Date.now() }
+                            : x,
+                        ),
+                      )
+                    }
+                  >
+                    {months[Number(w.period.slice(5)) - 1]}{" "}
+                    {w.period.slice(0, 4)}
+                  </button>
+                ))}
+              </div>
             )}
             {year !== null && (
-              <>
-                <h3>اختر الشهر — {year}</h3>
-                <div className="finance-period-grid">
-                  {months.map((name, i) => (
+              <div className="fp-months">
+                {months.map((name, i) => {
+                  const key = `${year}-${String(i + 1).padStart(2, "0")}`;
+                  const monthly = periods.find(
+                    (p) => p.kind === "month" && p.from_date.startsWith(key),
+                  );
+                  // A week that crosses two months belongs to both.
+                  const weeks = periods
+                    .filter(
+                      (p) =>
+                        p.kind === "week" &&
+                        (p.from_date.startsWith(key) ||
+                          lastDay(p.to_date).startsWith(key)),
+                    )
+                    .sort((a, b) => a.from_date.localeCompare(b.from_date));
+                  const now = new Date();
+                  const current =
+                    year === now.getFullYear() && i === now.getMonth();
+                  return (
                     <button
-                      className="ghost-btn"
+                      type="button"
                       key={name}
+                      className={`fp-month${current ? " fp-current" : ""}`}
                       onClick={() => open(i)}
                     >
-                      {name}
+                      <span className="fp-month-head">
+                        <span className="fp-month-number">{i + 1}</span>
+                        <strong>{name}</strong>
+                        {current && <span className="fp-tag">الشهر الحالي</span>}
+                        {monthly && (
+                          <span className="fp-tag">
+                            {monthly.closed_at ? "مغلق" : "مفتوح"}
+                          </span>
+                        )}
+                        <ChevronLeft size={18} aria-hidden="true" />
+                      </span>
+                      <span className="fp-weeks">
+                        {weeks.map((w) => (
+                          <span
+                            key={w.id}
+                            className={`fp-week${w.closed_at ? " fp-closed" : ""}`}
+                          >
+                            <CalendarDays size={13} aria-hidden="true" />
+                            أسبوع{" "}
+                            <bdi dir="ltr">
+                              {dayMonth(w.from_date)} - {dayMonth(lastDay(w.to_date))}
+                            </bdi>
+                            {w.closed_at ? " · مغلق" : ""}
+                          </span>
+                        ))}
+                        {!weeks.length && (
+                          <span className="fp-none">لا توجد أسابيع مفتوحة</span>
+                        )}
+                      </span>
                     </button>
-                  ))}
-                </div>
-              </>
+                  );
+                })}
+              </div>
             )}
           </>
         )}

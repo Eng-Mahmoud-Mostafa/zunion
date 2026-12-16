@@ -10866,3 +10866,36 @@ a.cl-pill.red:hover { background: #b80f19; }
   .db-table td.empty-cell { grid-column: 1 / -1; }
   .db-table td.empty-cell::before { content: none; }
 }
+
+/* Finance period picker: year pills, then a card per month with its weeks.
+   :not(#_) outranks the app-wide red button rule. */
+.fp { display: grid; gap: 16px; }
+.fp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; }
+.fp-head h2 { margin: 0; }
+.fp-new-year { display: flex; align-items: end; gap: 8px; }
+.fp-new-year label { display: grid; gap: 4px; font-size: 13px; }
+.fp-new-year input { width: 120px; height: 40px; }
+.fp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fp-label { font-weight: 800; margin-inline-end: 4px; }
+.fp-btn:not(#_) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 18px; border: 1px solid #e2e8f0 !important; border-radius: 10px; background: #fff !important; color: #111827 !important; font: inherit; font-weight: 700; cursor: pointer; }
+.fp-btn:not(#_) svg { color: #111827 !important; stroke: currentColor !important; }
+.fp-year:not(#_) { min-width: 96px; border-radius: 999px; font-size: 17px; }
+.fp-year:not(#_)[aria-pressed="true"] { background: #d90416 !important; border-color: #d90416 !important; color: #fff !important; }
+.fp-months { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.fp-month:not(#_) { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-height: 128px; height: auto; padding: 14px; border: 1px solid #e2e8f0 !important; border-radius: 14px; background: #fff !important; color: #111827 !important; font: inherit; text-align: right; white-space: normal; cursor: pointer; }
+.fp-month:not(#_):hover { border-color: #d90416 !important; background: #f8fafc !important; }
+.fp-month.fp-current:not(#_) { border: 2px solid #d90416 !important; }
+.fp-month-head { display: flex; align-items: center; gap: 10px; }
+.fp-month:not(#_) .fp-month-head strong { flex: 1; font-size: 19px; color: #111827 !important; }
+.fp-month:not(#_) .fp-month-number { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #fdecee; color: #b80526 !important; font-weight: 800; }
+.fp-month:not(#_) .fp-tag { padding: 2px 9px; border: 1px solid #d90416; border-radius: 999px; color: #b80526 !important; font-size: 11px; font-weight: 800; }
+.fp-month:not(#_) .fp-month-head svg { color: #94a3b8 !important; stroke: currentColor !important; }
+.fp-weeks { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; }
+.fp-month:not(#_) .fp-week { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 8px; background: #ecfdf5; color: #047857 !important; font-size: 13px; font-weight: 700; }
+.fp-month:not(#_) .fp-week * { color: #047857 !important; stroke: currentColor; }
+.fp-month:not(#_) .fp-week.fp-closed, .fp-month:not(#_) .fp-week.fp-closed * { background-color: #f1f5f9; color: #475569 !important; }
+.fp-month:not(#_) .fp-none { color: #94a3b8 !important; font-size: 13px; }
+@media (max-width: 1200px) { .fp-months { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .fp-months { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .fp-months { grid-template-columns: minmax(0, 1fr); } .fp-month:not(#_) { min-height: 0; } }
+.fp-month:not(#_) svg, .fp-month:not(#_) svg * { stroke: currentColor !important; }
