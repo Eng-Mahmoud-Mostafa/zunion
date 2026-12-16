@@ -34,6 +34,7 @@ import { SEED_USERS, SEED_PASSWORD } from "./seeds.js";
 import { ensureSeededUsers } from "./seed.js";
 import { ensureSchema } from "./ensureSchema.js";
 import { orderScope } from "./orderScope.js";
+import { lowStockThreshold, saveLowStockThreshold } from "./extras.js";
 import { financeChanged, privateNotice, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
 import { findTrackedOrders, searchTerm, trackingPage } from "./tracking.js";
 import { STOCK_REQUEST_SELECT, stockAdjustSchema, stockRejectSchema, stockRequestSchema } from "./stock.js";
@@ -763,6 +764,12 @@ app.patch("/api/purchases/:id/fulfill", requireAuth, requireAppPermission("purch
   if (!isUuid(id)) return res.status(400).json({ message: "طلب غير صحيح" });
   const parsed = purchaseFulfillSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "اكتب سعر القطعة" });
+  try {
+    await assertFinancialDateOpen((sql, params = []) => query(sql, params), new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date()));
+  } catch (error) {
+    if ((error as { status?: number }).status === 409) return res.status(409).json({ message: (error as Error).message });
+    throw error;
+  }
   const { rows } = await query(
     `update purchase_requests set status='done', unit_price=$2::numeric, total_price=round(quantity*$2::numeric,2), fulfill_details=$3,
             fulfilled_by=$4, fulfilled_by_name=$5, fulfilled_at=now()
@@ -772,6 +779,7 @@ app.patch("/api/purchases/:id/fulfill", requireAuth, requireAppPermission("purch
   if (!rows[0]) return purchaseConflict(res, id, "لا يمكن الشراء إلا لطلب موافق عليه ولم يُشترَ بعد");
   await audit(req.user!, "PURCHASE_REQUEST_FULFILLED", "purchase_requests", id, { status: "approved" }, { unitPrice: parsed.data.unitPrice, totalPrice: rows[0].totalPrice });
   await tellRequester(rows[0], "done", "تم الشراء", `${rows[0].item} (${rows[0].quantity}) — اضغط «استلمت» لما يوصل`);
+  invalidateFinancialReads();
   res.json({ request: purchaseView(req, rows[0]) });
 });
 
@@ -813,6 +821,17 @@ app.get("/api/stock", requireAuth, requireAppPermission("stock.view"), async (_r
   const { rows } = await query(`select id, product_name as name, details, quantity::float8 as quantity, unit, default_price::float8 as price, status
     from products where status = 'active' order by product_name`);
   res.json({ products: rows });
+});
+
+app.get("/api/stock/threshold", requireAuth, requireAppPermission("stock.view"), async (_req, res) => {
+  res.json({ threshold: await lowStockThreshold() });
+});
+
+app.put("/api/stock/threshold", requireAuth, requireAppPermission("stock.adjust"), async (req, res) => {
+  const parsed = z.object({ threshold: z.number().min(0).max(1_000_000).nullable() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اكتب رقم صحيح" });
+  await saveLowStockThreshold(parsed.data.threshold, req.user!.email);
+  res.json({ threshold: parsed.data.threshold });
 });
 
 app.get("/api/stock/movements", requireAuth, requireAppPermission("stock.view"), async (req, res) => {
@@ -2458,9 +2477,7 @@ app.patch("/api/attendance/employees/:id/pay", requireAuth, requireRole(...ATTEN
   res.json({ employee: rows[0] });
 });
 
-app.get("/api/attendance/payroll", requireAuth, requireSalaries, async (req, res) => {
-  const month = typeof req.query.month === "string" && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : "";
-  if (!month) return res.status(400).json({ message: "اختر الشهر" });
+async function monthPayroll(month: string) {
   const { rows } = await query<{ id: string; code: string | null; name: string; pay_method: PayMethod | null; pay_rate: string | null; worked_days: string; worked_hours: string; incomplete_days: string }>(
     `select e.id, e.code, e.name, e.pay_method, e.pay_rate,
             count(*) as worked_days,
@@ -2479,16 +2496,21 @@ app.get("/api/attendance/payroll", requireAuth, requireSalaries, async (req, res
      order by e.code is null, e.code, e.name`,
     [month],
   );
-  let total = 0;
-  let unsetCount = 0;
-  const employees = rows.map((r) => {
+  return rows.map((r) => {
     const days = Number(r.worked_days);
     const hours = Math.round(Number(r.worked_hours) * 100) / 100;
     const rate = r.pay_rate === null ? null : Number(r.pay_rate);
     const amount = computePay(r.pay_method, rate, days, hours);
-    if (amount === null) unsetCount += 1; else total += amount;
     return { id: r.id, code: r.code, name: r.name, payMethod: r.pay_method, payRate: rate, days, hours, incompleteDays: Number(r.incomplete_days), amount };
   });
+}
+
+app.get("/api/attendance/payroll", requireAuth, requireSalaries, async (req, res) => {
+  const month = typeof req.query.month === "string" && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : "";
+  if (!month) return res.status(400).json({ message: "اختر الشهر" });
+  const employees = await monthPayroll(month);
+  const total = employees.reduce((sum, row) => sum + (row.amount ?? 0), 0);
+  const unsetCount = employees.filter((row) => row.amount === null).length;
   res.json({ month, employees, total: Math.round(total * 100) / 100, unsetCount });
 });
 
@@ -3704,6 +3726,108 @@ app.delete("/api/finance/workers/entries/:entryId", requireFinanceSession, requi
     if ((error as { status?: number }).status === 409) return res.status(409).json({ message: (error as Error).message });
     throw error;
   }
+});
+
+// مرتبات البصمة → يومية العامل: shown for review first, then added once per employee and month.
+const attendanceMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+const attendanceEntryKey = (employeeId: string, month: string) => {
+  const hex = crypto.createHash("sha256").update(`zunion-attendance-wage:${employeeId}:${month}`).digest("hex");
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;
+};
+
+async function attendanceWageRows(month: string) {
+  const payroll = await monthPayroll(month);
+  const [links, workers, added] = await Promise.all([
+    query<{ id: string; worker_id: string | null }>("select id, worker_id from attendance_employees"),
+    query<{ id: string; name: string }>("select id, name from workers where active"),
+    query<{ client_key: string; amount: string }>("select client_key::text, amount::text from worker_account_entries where client_key = any($1::uuid[])",
+      [payroll.map((row) => attendanceEntryKey(row.id, month))]),
+  ]);
+  const linked = new Map(links.rows.map((row) => [row.id, row.worker_id]));
+  const byName = new Map(workers.rows.map((row) => [normalizeName(row.name), row.id]));
+  const done = new Map(added.rows.map((row) => [row.client_key, Number(row.amount)]));
+  return payroll.map((row) => ({
+    employeeId: row.id, name: row.name, amount: row.amount, days: row.days, hours: row.hours, payMethod: row.payMethod,
+    incompleteDays: row.incompleteDays, workerId: linked.get(row.id) ?? byName.get(normalizeName(row.name)) ?? "",
+    added: done.get(attendanceEntryKey(row.id, month)) ?? null,
+  }));
+}
+
+app.get("/api/finance/workers/attendance", requireFinanceSession, requireSalaries, async (req, res) => {
+  const month = attendanceMonth.safeParse(req.query.month);
+  if (!month.success) return res.status(400).json({ message: "اختر الشهر" });
+  res.json({ rows: await attendanceWageRows(month.data) });
+});
+
+app.post("/api/finance/workers/attendance", requireFinanceSession, requireSalaries, async (req, res) => {
+  const session = loadAppSessionCookie(req)!;
+  if (!appSessionHasPermission(session, "expenses.create")) return res.status(403).json({ message: "ليس لديك صلاحية الإضافة" });
+  const parsed = z.object({ month: attendanceMonth, items: z.array(z.object({ employeeId: z.string().uuid(), workerId: z.string().uuid() })).min(1).max(500) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اختر العمال المطلوب إضافتهم" });
+  const { month, items } = parsed.data;
+  // Amounts are recomputed here: the browser only says which employee is which worker.
+  const rows = new Map((await attendanceWageRows(month)).map((row) => [row.employeeId, row]));
+  const [year, number] = month.split("-").map(Number);
+  const monthEnd = `${month}-${String(new Date(Date.UTC(year, number, 0)).getUTCDate()).padStart(2, "0")}`;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date());
+  if (today < `${month}-01`) return res.status(400).json({ message: "الشهر لم يبدأ بعد" });
+  const date = today < monthEnd ? today : monthEnd;
+  try {
+    const added = await tx(async client => {
+      const run = (sql: string, params: unknown[] = []) => client.query(sql, params);
+      await lockFinancialPosting(run);
+      await assertFinancialDateOpen(run, date);
+      let count = 0;
+      for (const item of items) {
+        const row = rows.get(item.employeeId);
+        const worker = await client.query("select id from workers where id=$1", [item.workerId]);
+        if (!row || !row.amount || !worker.rows.length) continue;
+        await client.query("update attendance_employees set worker_id=$2 where id=$1", [item.employeeId, item.workerId]);
+        const inserted = await client.query(
+          `insert into worker_account_entries(worker_id,entry_date,kind,amount,notes,client_key,created_by)
+           values($1,$2,'wage',$3,$4,$5,$6) on conflict (client_key) do nothing returning id`,
+          [item.workerId, date, row.amount.toFixed(2), `من البصمة ${month}: ${row.days} يوم · ${row.hours} ساعة`,
+           attendanceEntryKey(item.employeeId, month), session.fullName || session.username || session.email || ""],
+        );
+        count += inserted.rows.length;
+      }
+      return count;
+    });
+    invalidateFinancialReads();
+    res.status(201).json({ added });
+  } catch (error) {
+    if ((error as { status?: number }).status === 409) return res.status(409).json({ message: (error as Error).message });
+    throw error;
+  }
+});
+
+// تقرير ربح الأوردر (مخفي في الواجهة لحد ما أسعار الخامات تتسجل). Master only.
+app.get("/api/finance/order-profit", requireFinanceSession, requireAuth, requireRole("Master"), async (req, res) => {
+  const { from, to } = financeRange(req.query.from, req.query.to);
+  const { rows } = await query(
+    `select o.id, o.order_number, o.customer_name_snapshot as customer, coalesce(o.total,0)::float8 as price,
+       c.materials::float8 as materials, c.wages::float8 as wages
+     from orders o left join order_costs c on c.order_id=o.id
+     where not o.draft and o.work_stage <> 'cancelled'
+       and (o.created_at at time zone 'Africa/Cairo')::date >= $1::date and (o.created_at at time zone 'Africa/Cairo')::date < $2::date
+     order by o.created_at desc`,
+    [from, to],
+  );
+  res.json({ orders: rows });
+});
+
+app.put("/api/finance/order-profit/:orderId", requireFinanceSession, requireAuth, requireRole("Master"), async (req, res) => {
+  const money = z.coerce.number().min(0).max(100_000_000);
+  const id = z.string().uuid().safeParse(param(req.params.orderId));
+  const parsed = z.object({ materials: money, wages: money }).safeParse(req.body);
+  if (!id.success || !parsed.success) return res.status(400).json({ message: "أرقام غير صحيحة" });
+  if (!(await query("select 1 from orders where id=$1", [id.data])).rows.length) return res.status(404).json({ message: "الأوردر غير موجود" });
+  await query(
+    `insert into order_costs(order_id,materials,wages,updated_by) values($1,$2,$3,$4)
+     on conflict (order_id) do update set materials=excluded.materials, wages=excluded.wages, updated_by=excluded.updated_by, updated_at=now()`,
+    [id.data, parsed.data.materials, parsed.data.wages, req.user!.email],
+  );
+  res.json({ ok: true });
 });
 
 app.get("/api/finance/years", requireFinanceSession, async (_req,res) => {

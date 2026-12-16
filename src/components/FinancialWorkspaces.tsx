@@ -1,5 +1,9 @@
 import SupplierLedgerPage from "./SupplierLedgerPage";
 import WorkerLedgerPage from "./WorkerLedgerPage";
+import OrderProfit from "./OrderProfit";
+
+// مخفي لحد ما أسعار الخامات تكون متاحة: غيّرها لـ true عشان تبويب «ربح الأوردرات» يظهر للمسؤول.
+const SHOW_ORDER_PROFIT = false;
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronLeft, Lock, Plus } from "lucide-react";
 import { DraggableDialog } from "./DraggableDialog";
@@ -431,7 +435,7 @@ export default function FinancialWorkspaces({
               role="tablist"
               aria-label="الحسابات المالية"
             >
-              {["الحركات المالية", "حساب يومية العامل", "يومية المورد"].map(
+              {["الحركات المالية", "حساب يومية العامل", "يومية المورد", ...(SHOW_ORDER_PROFIT && isMaster ? ["ربح الأوردرات"] : [])].map(
                 (name, i) => (
                   <button
                     key={name}
@@ -467,6 +471,9 @@ export default function FinancialWorkspaces({
                   <p className="notice">ليس لديك صلاحية عرض حسابات العمال</p>
                 )}
               </div>
+              {SHOW_ORDER_PROFIT && isMaster && w.tab === 3 && (
+                <div role="tabpanel"><OrderProfit period={w.period} /></div>
+              )}
               <div hidden={w.tab !== 2} role="tabpanel">
                 {w.supplierOpened && (
                   <SupplierLedgerPage

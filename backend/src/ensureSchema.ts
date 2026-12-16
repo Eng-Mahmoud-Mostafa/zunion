@@ -13,6 +13,7 @@ import { schemaSql } from "./schema.js";
 import { PERIOD_DDL } from "./periodStore.js";
 import { FINANCIAL_PERIOD_DDL } from './financialPeriods.js';
 import { WORKER_ACCOUNT_DDL } from './workerAccounts.js';
+import { EXTRAS_DDL } from './extras.js';
 
 /**
  * Every `orders` column the backend reads or writes. Applied as `add column
@@ -614,6 +615,7 @@ export async function ensureSchema(log: (msg: string) => void = console.log) {
     await query(MACHINE_SLOT_DDL);
     await guarded(() => query(PURCHASES_DDL), log, "purchase requests");
     await guarded(() => query(STOCK_DDL), log, "stock");
+    await guarded(() => query(EXTRAS_DDL), log, "order costs and attendance link");
     await reconcileMachineAssignments(log, false);
     await reloadPostgrestSchema(log);
     if (stamp && failedSteps === failedBefore) {

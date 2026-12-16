@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Printer } from "lucide-react";
 import { FinancialSummary } from "./FinanceReferenceDashboard";
 import { supplierApi as api } from "./SupplierLedgerPage";
+import AttendanceWages from "./AttendanceWages";
 import { usePaymentMethods } from "../utils/usePaymentMethods";
 import { formatMoney } from "../utils/formatters";
 
@@ -33,6 +34,7 @@ export default function WorkerLedgerPage({ period, permissions, isMaster }: { pe
   const [notes, setNotes] = useState("");
   const [method, setMethod] = useState("");
   const [saving, setSaving] = useState(false);
+  const [fromAttendance, setFromAttendance] = useState(false);
   const request = useRef<{ payload: string; key: string } | null>(null);
   const canAdd = permissions.includes("expenses.create");
 
@@ -145,11 +147,13 @@ export default function WorkerLedgerPage({ period, permissions, isMaster }: { pe
             <Plus size={18} />{KIND_LABELS[item]}
           </button>
         ))}
+        {canAdd && <button type="button" className="fr-outline" aria-expanded={fromAttendance} onClick={() => setFromAttendance((value) => !value)}>يوميات من البصمة</button>}
         {permissions.includes("expenses.print") && (
           <button type="button" className="fr-outline" disabled={!data} onClick={print}><Printer size={18} />طباعة</button>
         )}
       </div>
       {error && <p className="notice" role="alert">{error}</p>}
+      {fromAttendance && <AttendanceWages month={period} workers={workers} onAdded={reload} />}
       {kind && (
         <form className="fr-panel fr-supplier-form" onSubmit={save}>
           <fieldset disabled={saving}>

@@ -98,7 +98,22 @@ export async function financialRows(
  order by e.entry_date,e.id`,
         [from, to],
       );
-  return [...original.map(row=>({...row,order_id:row.backend_order_id??row.order_id})), ...payments, ...wages];
+  // What the purchasing officer paid («تم الشراء») is an expense of the day he closed it.
+  const { rows: purchases } = supplierId
+    ? { rows: [] }
+    : await sqlRunner(
+        `select 'purchase:'||r.id::text as id,'expense' as transaction_type,
+ to_char(r.fulfilled_at at time zone 'Africa/Cairo','YYYY-MM-DD') as date,
+ 'مشتريات: '||r.item||' × '||trim_scale(r.quantity)::text as description,
+ r.total_price::text as amount,'مشتريات' as expense_type,''::text as account_destination,
+ r.fulfilled_at as created_at
+ from purchase_requests r
+ where r.status in ('done','received') and r.total_price > 0
+ and (r.fulfilled_at at time zone 'Africa/Cairo')::date >= $1::date and (r.fulfilled_at at time zone 'Africa/Cairo')::date < $2::date
+ order by r.fulfilled_at,r.id`,
+        [from, to],
+      );
+  return [...original.map(row=>({...row,order_id:row.backend_order_id??row.order_id})), ...payments, ...wages, ...purchases];
 }
 
 const negate = (value: unknown) =>

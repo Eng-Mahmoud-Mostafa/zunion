@@ -35,6 +35,13 @@ export default function StockPage({ canAdjust, canRequest, canAnswer, request }:
   const [reqQty, setReqQty] = useState("");
   const [reqNotes, setReqNotes] = useState("");
   const [showMoves, setShowMoves] = useState(false);
+  const [threshold, setThreshold] = useState<number | null>(null);
+  const [thresholdDraft, setThresholdDraft] = useState("");
+  useEffect(() => {
+    request<{ threshold: number | null }>("/api/stock/threshold")
+      .then((d) => { setThreshold(d.threshold); setThresholdDraft(d.threshold === null ? "" : String(d.threshold)); })
+      .catch(() => undefined);
+  }, [request]);
 
   const load = useCallback(async () => {
     try {
@@ -77,12 +84,24 @@ export default function StockPage({ canAdjust, canRequest, canAnswer, request }:
 
   const shown = search.trim() ? products.filter((p) => `${p.name} ${p.details}`.toLowerCase().includes(search.trim().toLowerCase())) : products;
   const pending = requests.filter((r) => r.status === "pending").length;
+  const isLow = (p: StockProduct) => threshold !== null && p.quantity <= threshold;
+  const lowCount = products.filter(isLow).length;
+  const saveThreshold = () => act(async () => {
+    const value = thresholdDraft.trim() === "" ? null : Number(thresholdDraft);
+    await request("/api/stock/threshold", { method: "PUT", body: JSON.stringify({ threshold: value }) });
+    setThreshold(value);
+  }, "تعذر حفظ الحد");
 
   return (
     <div className="stock-page">
       <section className="panel">
         <div className="panel-head"><h2>المخزن</h2><span className="muted">{formatNumber(products.length)} منتج</span></div>
         {error && <p className="tab-confirm-error">{error}</p>}
+        {lowCount > 0 && <p className="tab-confirm-error" role="status">{formatNumber(lowCount)} منتج وصل لحد النقص</p>}
+        {canAdjust && <div className="products-toolbar">
+          <label>نبهني لما الكمية توصل إلى <input type="number" min="0" value={thresholdDraft} onChange={(e) => setThresholdDraft(e.target.value)} placeholder="متوقف" /></label>
+          <button type="button" className="ghost-btn compact" disabled={busy} onClick={saveThreshold}>حفظ الحد</button>
+        </div>}
         <div className="products-toolbar"><label className="settings-search"><input placeholder="ابحث عن منتج" value={search} onChange={(e) => setSearch(e.target.value)} /></label></div>
         <div className="table-wrap accounts-table">
           <table>
@@ -92,7 +111,7 @@ export default function StockPage({ canAdjust, canRequest, canAnswer, request }:
               {shown.map((p) => (
                 <tr key={p.id}>
                   <td>{p.name}{p.details && <><br /><small className="muted">{p.details}</small></>}</td>
-                  <td><strong>{formatNumber(p.quantity)}</strong></td>
+                  <td><strong>{formatNumber(p.quantity)}</strong>{isLow(p) && <small className="tab-confirm-error"> ناقص</small>}</td>
                   <td>{p.unit}</td>
                   <td>{p.price == null ? "—" : formatMoney(p.price)}</td>
                   {(canAdjust || canRequest) && (

@@ -1,6 +1,7 @@
 import { authorizationDirectory } from "./authorization.js";
 import { query } from "./db.js";
 import { sendOrderWhatsApp } from "./whatsapp.js";
+import { lowStockThreshold } from "./extras.js";
 import { effectivePermissions, type PermissionKey } from "./permissions.js";
 
 type Profile = {
@@ -187,10 +188,23 @@ async function dueAlerts(profile: Profile, permissions: Set<string>) {
     on conflict (recipient_key, event_key) do nothing`, [key(profile.username), JSON.stringify(due)]);
 }
 
+// One notice per product each time it drops: the key changes with its last stock movement.
+async function stockAlerts(profile: Profile, permissions: Set<string>) {
+  if (!permissions.has("stock.view")) return;
+  const threshold = await lowStockThreshold();
+  if (threshold === null) return;
+  await query(`insert into notifications (recipient_key, event_key, kind, title, body, target_kind, target_id)
+    select $1, 'low-stock:'||p.id::text||':'||coalesce((select max(m.created_at)::text from stock_movements m where m.product_id=p.id),''),
+      'stock', 'نقص في المخزون', p.product_name||' · المتبقي '||trim_scale(p.quantity)::text||' '||p.unit, 'stock', p.id::text
+    from products p where p.status='active' and p.quantity <= $2::numeric order by p.quantity limit 100
+    on conflict (recipient_key, event_key) do nothing`, [key(profile.username), threshold]);
+}
+
 export async function notificationsFor(username: string) {
   const current = await viewer(username);
   if (!current) return { notifications: [], unreadCount: 0 };
   await dueAlerts(current.profile, current.permissions);
+  await stockAlerts(current.profile, current.permissions).catch((error) => console.error("Low stock alerts failed", error));
   const { rows } = await query<Notice>(`select * from notifications where recipient_key=$1 order by created_at desc`, [key(username)]);
   const visible = await readableOnly(rows, current.profile, current.permissions);
   return { notifications: visible.slice(0, 50), unreadCount: visible.filter((notice) => !notice.read_at).length };
