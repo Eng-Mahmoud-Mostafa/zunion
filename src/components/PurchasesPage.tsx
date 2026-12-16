@@ -32,9 +32,11 @@ export default function PurchasesPage({ canCreate, canFulfill, request }: Props)
   const [quantity, setQuantity] = useState("");
   const [item, setItem] = useState("");
   const [notes, setNotes] = useState("");
-  const [closing, setClosing] = useState<string | null>(null);
-  const [unitPrice, setUnitPrice] = useState("");
-  const [details, setDetails] = useState("");
+  // What the purchasing officer is typing, per request, so each row keeps its own values.
+  const [drafts, setDrafts] = useState<Record<string, { price: string; details: string }>>({});
+  const draftOf = (id: string) => drafts[id] ?? { price: "", details: "" };
+  const setDraft = (id: string, change: Partial<{ price: string; details: string }>) =>
+    setDrafts((current) => ({ ...current, [id]: { ...(current[id] ?? { price: "", details: "" }), ...change } }));
   const [filter, setFilter] = useState<"all" | "pending" | "done">("all");
 
   const load = useCallback(async () => {
@@ -61,10 +63,12 @@ export default function PurchasesPage({ canCreate, canFulfill, request }: Props)
   }
 
   async function fulfill(id: string) {
+    const { price, details } = draftOf(id);
+    if (price === "") return;
     setError(""); setBusy(true);
     try {
-      await request(`/api/purchases/${id}/fulfill`, { method: "PATCH", body: JSON.stringify({ unitPrice: Number(unitPrice), details }) });
-      setClosing(null); setUnitPrice(""); setDetails("");
+      await request(`/api/purchases/${id}/fulfill`, { method: "PATCH", body: JSON.stringify({ unitPrice: Number(price), details }) });
+      setDrafts((current) => { const { [id]: _done, ...rest } = current; return rest; });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر إقفال الطلب");
@@ -107,36 +111,36 @@ export default function PurchasesPage({ canCreate, canFulfill, request }: Props)
         {error && <p className="tab-confirm-error">{error}</p>}
         <div className="table-wrap accounts-table">
           <table>
-            <thead><tr><th>العدد</th><th>النوع / الوصف</th><th>ملاحظات</th><th>طلبه</th><th>الحالة</th><th>سعر القطعة</th><th>الإجمالي</th><th>تفاصيل</th><th>اشتراه</th>{canFulfill && <th></th>}</tr></thead>
+            <thead><tr><th>العدد</th><th>النوع / الوصف</th><th>ملاحظات</th><th>طلبه</th><th>الحالة</th><th>سعر القطعة</th><th>الإجمالي</th><th>تفاصيل</th><th>اشتراه</th></tr></thead>
             <tbody>
-              {shown.length === 0 && <tr><td colSpan={canFulfill ? 10 : 9} className="muted" style={{ textAlign: "center" }}>لا توجد طلبات.</td></tr>}
-              {shown.map((row) => (
-                <tr key={row.id}>
-                  <td>{formatNumber(row.quantity)}</td>
-                  <td>{row.item}</td>
-                  <td>{row.notes || "—"}</td>
-                  <td>{row.requestedByName}<br /><small className="muted">{when(row.requestedAt)}</small></td>
-                  <td><span className={`badge ${row.status === "done" ? "badge-green" : "badge-amber"}`}>{row.status === "done" ? "تم" : "قيد الشراء"}</span></td>
-                  <td>{row.unitPrice == null ? "—" : formatMoney(row.unitPrice)}</td>
-                  <td>{row.totalPrice == null ? "—" : formatMoney(row.totalPrice)}</td>
-                  <td>{row.details || "—"}</td>
-                  <td>{row.fulfilledByName ? <>{row.fulfilledByName}<br /><small className="muted">{when(row.fulfilledAt)}</small></> : "—"}</td>
-                  {canFulfill && (
-                    <td>
-                      {row.status === "pending" && (closing === row.id ? (
-                        <div className="purchase-close">
-                          <input type="number" min="0" step="any" inputMode="decimal" placeholder="سعر القطعة" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />
-                          <input placeholder="تفاصيل" value={details} onChange={(e) => setDetails(e.target.value)} maxLength={2000} />
-                          <button type="button" className="primary-btn compact" disabled={busy || unitPrice === ""} onClick={() => void fulfill(row.id)}>تم</button>
-                          <button type="button" className="ghost-btn compact" onClick={() => setClosing(null)}>إلغاء</button>
-                        </div>
-                      ) : (
-                        <button type="button" className="primary-btn compact" onClick={() => { setClosing(row.id); setUnitPrice(""); setDetails(""); }}>تم الشراء</button>
-                      ))}
-                    </td>
-                  )}
-                </tr>
-              ))}
+              {shown.length === 0 && <tr><td colSpan={9} className="muted" style={{ textAlign: "center" }}>لا توجد طلبات.</td></tr>}
+              {shown.map((row) => {
+                // The officer fills the price and details right in their columns.
+                const editing = canFulfill && row.status === "pending";
+                const draft = draftOf(row.id);
+                const onEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !busy) void fulfill(row.id); };
+                return (
+                  <tr key={row.id}>
+                    <td>{formatNumber(row.quantity)}</td>
+                    <td>{row.item}</td>
+                    <td>{row.notes || "—"}</td>
+                    <td>{row.requestedByName}<br /><small className="muted">{when(row.requestedAt)}</small></td>
+                    <td><span className={`badge ${row.status === "done" ? "badge-green" : "badge-amber"}`}>{row.status === "done" ? "تم" : "قيد الشراء"}</span></td>
+                    <td>{editing
+                      ? <input className="purchase-price" type="number" min="0" step="any" inputMode="decimal" aria-label="سعر القطعة" placeholder="سعر القطعة" value={draft.price} onChange={(e) => setDraft(row.id, { price: e.target.value })} onKeyDown={onEnter} />
+                      : row.unitPrice == null ? "—" : formatMoney(row.unitPrice)}</td>
+                    <td>{editing
+                      ? (draft.price === "" ? "—" : formatMoney(row.quantity * Number(draft.price)))
+                      : row.totalPrice == null ? "—" : formatMoney(row.totalPrice)}</td>
+                    <td>{editing
+                      ? <input className="purchase-details" aria-label="تفاصيل" placeholder="تفاصيل" value={draft.details} onChange={(e) => setDraft(row.id, { details: e.target.value })} onKeyDown={onEnter} maxLength={2000} />
+                      : row.details || "—"}</td>
+                    <td>{editing
+                      ? <button type="button" className="primary-btn compact" disabled={busy || draft.price === ""} onClick={() => void fulfill(row.id)}>تم الشراء</button>
+                      : row.fulfilledByName ? <>{row.fulfilledByName}<br /><small className="muted">{when(row.fulfilledAt)}</small></> : "—"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

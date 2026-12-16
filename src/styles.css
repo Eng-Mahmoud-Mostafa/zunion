@@ -10792,3 +10792,7 @@ a.cl-pill.red:hover { background: #b80f19; }
 .attendance-pay-editor{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
 .attendance-pay-editor input{width:110px}
 .attendance-add-employee{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* قسم المشتريات: the officer types inside the table columns, so the inputs stay compact. */
+.purchases-page .accounts-table input.purchase-price { width: 110px; min-width: 90px; }
+.purchases-page .accounts-table input.purchase-details { width: 170px; min-width: 120px; }
