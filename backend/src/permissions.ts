@@ -1,7 +1,7 @@
 export const permissionKeys = [
   "dashboard.view", "orders.view", "orders.create", "orders.edit", "orders.delete", "orders.print", "orders.open", "orders.openFinishing",
   "customers.view", "customers.create", "customers.edit", "customers.delete", "customers.print",
-  "purchases.view", "purchases.create", "purchases.fulfill",
+  "purchases.view", "purchases.create", "purchases.fulfill", "purchases.approve",
   "stock.view", "stock.adjust", "stock.request", "stock.fulfill",
   "stock.view", "stock.adjust", "stock.request", "stock.fulfill",
   "products.view", "products.create", "products.edit", "products.delete", "products.print",

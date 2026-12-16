@@ -35,7 +35,7 @@ import { ensureSchema } from "./ensureSchema.js";
 import { financeChanged, privateNotice, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
 import { findTrackedOrders, searchTerm, trackingPage } from "./tracking.js";
 import { STOCK_REQUEST_SELECT, stockAdjustSchema, stockRejectSchema, stockRequestSchema } from "./stock.js";
-import { PURCHASE_COLUMNS, purchaseCreateSchema, purchaseFulfillSchema } from "./purchases.js";
+import { PURCHASE_COLUMNS, purchaseCreateSchema, purchaseFulfillSchema, purchaseReceiveSchema, purchaseRejectSchema } from "./purchases.js";
 import { whatsappNumber } from "./whatsapp.js";
 import { readProductionQueue, saveProductionQueue, completeProductionOrder, AWAITING_FINISHING_SQL } from "./productionCompletion.js";
 
@@ -694,44 +694,117 @@ async function tryNotify(action: () => Promise<unknown>) {
 }
 
 // قسم المشتريات: كل إجراء له صلاحيته؛ لا يوجد أي ربط بالأوردرات أو العملاء أو الحسابات.
-app.get("/api/purchases", requireAuth, requireAppPermission("purchases.view"), async (_req, res) => {
+const purchaseSession = (req: express.Request) => req.authorizedSession ?? loadAppSessionCookie(req);
+const purchaseBy = (req: express.Request) => String(purchaseSession(req)?.fullName || purchaseSession(req)?.username || req.user!.email);
+const isUuid = (value: string) => z.string().uuid().safeParse(value).success;
+// The requester, a Master, or whoever can change stock may confirm that the goods arrived.
+const mayReceive = (req: express.Request, requestedById: unknown) =>
+  req.user!.role === "Master" || String(requestedById) === req.user!.id || appSessionHasPermission(purchaseSession(req), "stock.adjust");
+// Nobody approves their own request, except Master.
+const ownRequest = (req: express.Request, requestedById: unknown) => req.user!.role !== "Master" && String(requestedById) === req.user!.id;
+const purchaseView = (req: express.Request, row: Record<string, any>) => {
+  const { requestedById, requestedByUsername, ...view } = row;
+  return { ...view, mine: String(requestedById) === req.user!.id,
+    canDecide: row.status === "pending" && appSessionHasPermission(purchaseSession(req), "purchases.approve") && !ownRequest(req, requestedById),
+    canReceive: row.status === "done" && mayReceive(req, requestedById) };
+};
+async function purchaseConflict(res: express.Response, id: string, message: string) {
+  const exists = await query("select 1 from purchase_requests where id=$1", [id]);
+  return res.status(exists.rows[0] ? 409 : 404).json({ message: exists.rows[0] ? message : "الطلب غير موجود" });
+}
+async function tellRequester(row: Record<string, any>, status: string, title: string, body: string) {
+  if (row.requestedByUsername) await privateNotice(row.requestedByUsername, `purchase:${row.id}:${status}`, "purchase", title, body, "purchases", row.id).catch(() => undefined);
+}
+
+app.get("/api/purchases", requireAuth, requireAppPermission("purchases.view"), async (req, res) => {
   res.set("Cache-Control", "no-store");
-  const { rows } = await query(`select ${PURCHASE_COLUMNS} from purchase_requests order by (status = 'pending') desc, requested_at desc limit 500`);
-  res.json({ requests: rows });
+  const { rows } = await query(`select ${PURCHASE_COLUMNS} from purchase_requests
+    order by (status in ('pending','approved','done')) desc, requested_at desc limit 500`);
+  res.json({ requests: rows.map((row) => purchaseView(req, row)) });
+});
+
+// Names only, so a request or an arrival can be tied to a product without opening المنتجات or المخزن.
+app.get("/api/purchases/products", requireAuth, requireAppPermission("purchases.view"), async (_req, res) => {
+  const { rows } = await query("select id, product_name as name from products where status = 'active' order by product_name");
+  res.json({ products: rows });
 });
 
 app.post("/api/purchases", requireAuth, requireAppPermission("purchases.create", "ليس لديك صلاحية لكتابة طلب شراء"), async (req, res) => {
   const parsed = purchaseCreateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "اكتب العدد ونوع المطلوب" });
-  const session = req.authorizedSession ?? loadAppSessionCookie(req);
-  const by = String(session?.fullName || session?.username || req.user!.email);
+  const productId = parsed.data.productId ?? null;
+  if (productId && !(await query("select 1 from products where id=$1 and status='active'", [productId])).rows[0]) return res.status(404).json({ message: "المنتج غير موجود" });
   const { rows } = await query(
-    `insert into purchase_requests (quantity, item, notes, requested_by, requested_by_name) values ($1,$2,$3,$4,$5) returning ${PURCHASE_COLUMNS}`,
-    [parsed.data.quantity, parsed.data.item, parsed.data.notes, req.user!.id, by],
+    `insert into purchase_requests (quantity, item, notes, requested_by, requested_by_name, requested_by_username, product_id)
+     values ($1,$2,$3,$4,$5,$6,$7) returning ${PURCHASE_COLUMNS}`,
+    [parsed.data.quantity, parsed.data.item, parsed.data.notes, req.user!.id, purchaseBy(req), purchaseSession(req)?.username ?? null, productId],
   );
   await audit(req.user!, "PURCHASE_REQUEST_CREATED", "purchase_requests", rows[0].id, undefined, { quantity: parsed.data.quantity, item: parsed.data.item });
-  res.status(201).json({ request: rows[0] });
+  res.status(201).json({ request: purchaseView(req, rows[0]) });
 });
+
+for (const decision of ["approve", "reject"] as const) {
+  app.patch(`/api/purchases/:id/${decision}`, requireAuth, requireAppPermission("purchases.approve", "ليس لديك صلاحية الموافقة على طلبات الشراء"), async (req, res) => {
+    const id = String(req.params.id);
+    if (!isUuid(id)) return res.status(400).json({ message: "طلب غير صحيح" });
+    const parsed = purchaseRejectSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ message: "سبب غير صحيح" });
+    const current = (await query("select requested_by from purchase_requests where id=$1", [id])).rows[0];
+    if (!current) return res.status(404).json({ message: "الطلب غير موجود" });
+    if (ownRequest(req, current.requested_by)) return res.status(403).json({ message: "لا يمكنك الموافقة على طلبك" });
+    const status = decision === "approve" ? "approved" : "rejected";
+    const { rows } = await query(`update purchase_requests set status=$2, decided_by_name=$3, decided_at=now(), decision_note=$4
+      where id=$1 and status='pending' returning ${PURCHASE_COLUMNS}`, [id, status, purchaseBy(req), decision === "reject" ? parsed.data.note : ""]);
+    if (!rows[0]) return purchaseConflict(res, id, "تم الرد على هذا الطلب بالفعل");
+    await audit(req.user!, decision === "approve" ? "PURCHASE_REQUEST_APPROVED" : "PURCHASE_REQUEST_REJECTED", "purchase_requests", id, { status: "pending" }, { status, note: parsed.data.note });
+    await tellRequester(rows[0], status, decision === "approve" ? "تمت الموافقة على طلب الشراء" : "تم رفض طلب الشراء",
+      `${rows[0].item} (${rows[0].quantity})${decision === "reject" && parsed.data.note ? ` — ${parsed.data.note}` : ""}`);
+    res.json({ request: purchaseView(req, rows[0]) });
+  });
+}
 
 app.patch("/api/purchases/:id/fulfill", requireAuth, requireAppPermission("purchases.fulfill", "ليس لديك صلاحية لإقفال طلب الشراء"), async (req, res) => {
   const id = String(req.params.id);
-  if (!z.string().uuid().safeParse(id).success) return res.status(400).json({ message: "طلب غير صحيح" });
+  if (!isUuid(id)) return res.status(400).json({ message: "طلب غير صحيح" });
   const parsed = purchaseFulfillSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "اكتب سعر القطعة" });
-  const session = req.authorizedSession ?? loadAppSessionCookie(req);
-  const by = String(session?.fullName || session?.username || req.user!.email);
   const { rows } = await query(
     `update purchase_requests set status='done', unit_price=$2::numeric, total_price=round(quantity*$2::numeric,2), fulfill_details=$3,
             fulfilled_by=$4, fulfilled_by_name=$5, fulfilled_at=now()
-     where id=$1 and status='pending' returning ${PURCHASE_COLUMNS}`,
-    [id, parsed.data.unitPrice, parsed.data.details, req.user!.id, by],
+     where id=$1 and status='approved' returning ${PURCHASE_COLUMNS}`,
+    [id, parsed.data.unitPrice, parsed.data.details, req.user!.id, purchaseBy(req)],
   );
-  if (!rows[0]) {
-    const exists = await query("select status from purchase_requests where id=$1", [id]);
-    return res.status(exists.rows[0] ? 409 : 404).json({ message: exists.rows[0] ? "الطلب مقفل بالفعل" : "الطلب غير موجود" });
-  }
-  await audit(req.user!, "PURCHASE_REQUEST_FULFILLED", "purchase_requests", id, { status: "pending" }, { unitPrice: parsed.data.unitPrice, totalPrice: rows[0].totalPrice });
-  res.json({ request: rows[0] });
+  if (!rows[0]) return purchaseConflict(res, id, "لا يمكن الشراء إلا لطلب موافق عليه ولم يُشترَ بعد");
+  await audit(req.user!, "PURCHASE_REQUEST_FULFILLED", "purchase_requests", id, { status: "approved" }, { unitPrice: parsed.data.unitPrice, totalPrice: rows[0].totalPrice });
+  await tellRequester(rows[0], "done", "تم الشراء", `${rows[0].item} (${rows[0].quantity}) — اضغط «استلمت» لما يوصل`);
+  res.json({ request: purchaseView(req, rows[0]) });
+});
+
+app.patch("/api/purchases/:id/receive", requireAuth, requireAppPermission("purchases.view"), async (req, res) => {
+  const id = String(req.params.id);
+  if (!isUuid(id)) return res.status(400).json({ message: "طلب غير صحيح" });
+  const parsed = purchaseReceiveSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اختر المنتج واكتب الكمية المستلمة" });
+  const by = purchaseBy(req);
+  const result = await tx(async (client) => {
+    const request = (await client.query("select * from purchase_requests where id=$1 for update", [id])).rows[0];
+    if (!request) return { status: 404 as const, message: "الطلب غير موجود" };
+    if (!mayReceive(req, request.requested_by)) return { status: 403 as const, message: "الاستلام لصاحب الطلب أو أمين المخزن" };
+    if (request.status !== "done") return { status: 409 as const, message: "الطلب لم يُشترَ بعد أو تم استلامه" };
+    if (parsed.data.quantity > Number(request.quantity)) return { status: 409 as const, message: `الكمية المطلوبة ${Number(request.quantity)} فقط` };
+    let productId = parsed.data.productId;
+    if (productId === "new") productId = (await client.query("insert into products (product_name) values ($1) returning id", [request.item])).rows[0].id as string;
+    const updated = (await client.query("update products set quantity = quantity + $2::numeric where id=$1 returning quantity::float8 as quantity", [productId, parsed.data.quantity])).rows[0];
+    if (!updated) return { status: 404 as const, message: "المنتج غير موجود" };
+    await client.query("insert into stock_movements (product_id, change, quantity_after, reason, note, by_user_id, by_name) values ($1,$2,$3,'purchase',$4,$5,$6)",
+      [productId, parsed.data.quantity, updated.quantity, `مشتريات: ${request.item}`, req.user!.id, by]);
+    const row = (await client.query(`update purchase_requests set status='received', product_id=$2, received_by_name=$3, received_at=now(), received_quantity=$4
+      where id=$1 returning ${PURCHASE_COLUMNS}`, [id, productId, by, parsed.data.quantity])).rows[0];
+    return { status: 200 as const, row };
+  });
+  if (result.status !== 200) return res.status(result.status).json({ message: result.message });
+  await audit(req.user!, "PURCHASE_REQUEST_RECEIVED", "purchase_requests", id, { status: "done" }, { quantity: parsed.data.quantity, productId: result.row.productId });
+  res.json({ request: purchaseView(req, result.row) });
 });
 
 // المخزن: الكمية تتغير فقط من هنا، وكل تغيير له حركة مسجلة.

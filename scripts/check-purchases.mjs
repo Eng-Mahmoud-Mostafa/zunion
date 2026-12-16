@@ -41,6 +41,18 @@ try{
   const r=await u('POST','/api/purchases',body);assert.equal(r.status,201,name+' can write: '+JSON.stringify(r.body));ids.push(r.body.request.id);
   assert.equal(r.body.request.status,'pending');
  }
+ // Approve / reject needs purchases.approve, and nobody but Master approves their own request.
+ const approver=await mkUser('ap','Supervisor',{allow:['purchases.approve'],deny:[]});
+ for(const [name,u] of [['Supervisor',supervisor],['Purchasing',buyer],['Helper',helper]]) assert.equal((await u('PATCH',`/api/purchases/${ids[0]}/approve`)).status,403,name+' cannot approve');
+ assert.equal((await buyer('PATCH',`/api/purchases/${ids[0]}/fulfill`,{unitPrice:50})).status,409,'cannot buy before approval');
+ const own=await approver('POST','/api/purchases',body);
+ assert.equal((await approver('PATCH',`/api/purchases/${own.body.request.id}/approve`)).status,403,'no self-approval');
+ assert.equal((await approver('PATCH',`/api/purchases/${ids[0]}/approve`)).body.request.status,'approved');
+ assert.equal((await approver('PATCH',`/api/purchases/${ids[0]}/reject`)).status,409,'already decided');
+ const rejected=await master('PATCH',`/api/purchases/${ids[1]}/reject`,{note:'مش محتاجين'});
+ assert.equal(rejected.body.request.status,'rejected');assert.equal(rejected.body.request.decisionNote,'مش محتاجين');
+ assert.equal((await buyer('PATCH',`/api/purchases/${ids[1]}/fulfill`,{unitPrice:1})).status,409,'a rejected request cannot be bought');
+ console.log('PASS only purchases.approve decides, not on own request; buying needs approval');
  for(const [name,u] of [['Helper',helper],['Worker',worker],['Finishing',finishing],['Purchasing',buyer]]){
   assert.equal((await u('POST','/api/purchases',body)).status,403,name+' cannot write a purchase request');
  }
@@ -51,7 +63,7 @@ try{
  assert.equal((await supervisor('POST','/api/purchases',{quantity:5,item:'  '})).status,400);
 
  // Who sees them.
- const list=await buyer('GET','/api/purchases');assert.equal(list.status,200);assert.equal(list.body.requests.length,3);
+ const list=await buyer('GET','/api/purchases');assert.equal(list.status,200);assert.equal(list.body.requests.length,4);
  assert.equal((await supervisor('GET','/api/purchases')).status,200);
  for(const [name,u] of [['Helper',helper],['Worker',worker],['Finishing',finishing]]) assert.equal((await u('GET','/api/purchases')).status,403,name+' cannot see purchases');
  console.log('PASS purchasing officer and writers see requests; others are refused');
@@ -67,6 +79,18 @@ try{
  assert.equal((await buyer('PATCH',`/api/purchases/${id}/fulfill`,{unitPrice:1})).status,409,'a closed request cannot be re-priced');
  assert.equal((await buyer('PATCH','/api/purchases/'+crypto.randomUUID()+'/fulfill',{unitPrice:1})).status,404);
  console.log('PASS the purchasing officer closes with تم + unit price (total = qty × price) + details; nobody else can');
+
+ // Arrival goes into المنتجات / المخزن, once.
+ const arrive={quantity:60,productId:'new'};
+ assert.equal((await custMgmt('PATCH',`/api/purchases/${id}/receive`,arrive)).status,403,'only the requester, Master or storekeeper receives');
+ assert.equal((await supervisor('PATCH',`/api/purchases/${id}/receive`,{quantity:101,productId:'new'})).status,409,'not more than requested');
+ const got=await supervisor('PATCH',`/api/purchases/${id}/receive`,arrive);
+ assert.equal(got.status,200,JSON.stringify(got.body));assert.equal(got.body.request.status,'received');assert.equal(got.body.request.receivedQuantity,60);
+ const stocked=(await db.query('select quantity::float8 q, default_price from products where product_name=$1',[body.item])).rows;
+ assert.equal(stocked.length,1);assert.equal(stocked[0].q,60);assert.equal(stocked[0].default_price,null,'the purchase price is not a selling price');
+ assert.equal((await supervisor('PATCH',`/api/purchases/${id}/receive`,arrive)).status,409,'cannot be received twice');
+ assert.equal((await db.query("select count(*)::int n from stock_movements where reason='purchase'")).rows[0].n,1);
+ console.log('PASS arrival adds the quantity to the product once, without a selling price');
 
  // Audit trail.
  const audit=(await db.query("select action from audit_logs where entity_type='purchase_requests' order by created_at")).rows.map(r=>r.action);

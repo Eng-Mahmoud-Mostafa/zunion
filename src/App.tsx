@@ -391,6 +391,7 @@ const permissionGroups: Array<{ group: string; permissions: Array<{ key: Permiss
   { group: "المشتريات", permissions: [
     { key: "purchases.view", label: "طلبات الشراء", action: "عرض" },
     { key: "purchases.create", label: "طلبات الشراء", action: "كتابة طلب" },
+    { key: "purchases.approve", label: "طلبات الشراء", action: "موافقة / رفض" },
     { key: "purchases.fulfill", label: "طلبات الشراء", action: "إقفال (تم + السعر)" },
   ] },
   { group: "المخزن", permissions: [
@@ -10341,6 +10342,7 @@ function ZunionApp() {
       else if (notice.target_kind === "finishing" && canAccessView(session, "finish")) openView("finish");
       else if (notice.target_kind === "finance" && canAccessView(session, "finance")) openView("finance");
       else if (notice.target_kind === "stock" && canAccessView(session, "stock")) openView("stock");
+      else if (notice.target_kind === "purchases" && canAccessView(session, "purchases")) openView("purchases");
       else if (notice.target_kind === "order" && notice.target_id && canAccessView(session, "editOrder")) {
         const payload = await backendJson<{ order: Record<string, unknown> }>(`/api/orders/${encodeURIComponent(notice.target_id)}`);
         openOrderDetails(notice.target_id, orderFromApi(payload.order));
