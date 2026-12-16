@@ -10939,3 +10939,5 @@ a.cl-pill.red:hover { background: #b80f19; }
 .tool-line { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 html[data-theme="dark"] .tools-list, html[data-theme="dark"] .tool-window { background: #1a202c; color: #e8edf5; }
 .ws-table .ws-cell-edit:not(.ws-problem-text) { white-space: nowrap; }
+/* Phones: the drawer is full height; an older rule capped it at 220px and hid the whole menu. */
+@media (max-width: 768px) { .sidebar { max-height: none; } }

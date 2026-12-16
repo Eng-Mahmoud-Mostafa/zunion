@@ -9620,11 +9620,10 @@ function Sidebar({ items, activeView, drawerOpen, onSelect, onLogout, logoutBusy
   return (
     <>
       <aside id="zunion-sidebar" className={`sidebar${drawerOpen ? " drawer-open" : ""}`} aria-hidden={!drawerOpen} inert={!drawerOpen}>
-        <button type="button" className="sidebar-close" aria-label="إغلاق القائمة" onClick={onCloseDrawer}><X size={22} /></button>
         <button type="button" className="hamburger-btn sidebar-hamburger" aria-label="إغلاق القائمة" aria-expanded={drawerOpen} aria-controls="zunion-sidebar" onClick={onCloseDrawer}><Menu size={24} /></button>
-        <div className="sidebar-logo-button">
+        <button type="button" className="sidebar-logo-button logo-secret-button" aria-label="تحديث الصفحة" title="تحديث الصفحة" onClick={() => window.location.reload()}>
           <BrandLogo className="sidebar-logo" />
-        </div>
+        </button>
         <nav className="sidebar-menu" aria-label="القائمة الرئيسية">
           {items.map((item) => {
             if (item.children && item.children.length > 0) {
