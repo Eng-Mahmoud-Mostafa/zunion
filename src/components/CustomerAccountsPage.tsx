@@ -396,7 +396,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
         }),
       });
       setPayOpen(false);
-      setNotice({ text: "تم تسجيل الدفعة بنجاح.", ok: true });
+      setNotice({ text: "تم تسجيل الدفعة بحمد الله.", ok: true });
       setSearchTick((tick) => tick + 1); // reload statement + recompute balance
     } catch (err) {
       setPayError(err instanceof Error ? err.message : "تعذر حفظ الدفعة. حاول مرة أخرى.");
@@ -441,7 +441,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
     setSaving(true);
     try {
       await backendJson(`/api/customer-accounts/transactions/${encodeURIComponent(txn.id)}?customer_id=${encodeURIComponent(txn.customer_id)}`, { method: "DELETE" });
-      setNotice({ text: "تم حذف العملية.", ok: true });
+      setNotice({ text: "تم بحمد الله حذف العملية.", ok: true });
       setSearchTick((tick) => tick + 1);
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : "تعذر حذف العملية.", ok: false });
@@ -538,7 +538,7 @@ export default function CustomerAccountsPage({ customers, orders, session, onOrd
       setDraft({});
       setPaymentAmount("");
       setCharge({ orderId: "", logo: "", quantity: "", price: "" });
-      setNotice({ text: "تم الحفظ بنجاح.", ok: true });
+      setNotice({ text: "تم الحفظ بحمد الله.", ok: true });
       setSearchTick((tick) => tick + 1);
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : "تعذر الحفظ.", ok: false });

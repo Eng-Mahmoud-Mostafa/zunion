@@ -8,6 +8,7 @@ import FinanceReferenceDashboard from "./components/FinanceReferenceDashboard";
 import FinanceCatalogAdd, {type FinancialIdentity} from './components/FinanceCatalogAdd';
 import FinancialOrderPicker,{type FinancialOrderOption} from './components/FinancialOrderPicker';
 import FinancialWorkspaces from "./components/FinancialWorkspaces";
+import { showToast } from "./utils/successToast";
 import { creatorName as orderCreatedBy } from "./lib/creatorName";
 import { logoutKey, clearAuthCaches } from "./lib/authLifecycle";
 import { publishProductionChange, subscribeProductionChanges } from "./lib/productionSync";
@@ -1828,7 +1829,7 @@ function useOrders(session: Session | null) {
       const previous = current;
       const next = typeof action === "function" ? (action as (value: Order[]) => Order[])(current) : action;
       if (session) {
-        void syncOrders(previous, next).then(refreshOrders).catch((error) => console.warn("[Zunion] Shared orders sync failed.", error));
+        void syncOrders(previous, next).then(refreshOrders).catch((error) => { console.warn("[Zunion] Shared orders sync failed.", error); showToast("تعذر حفظ الأوردر على الخادم. أعد المحاولة", "error"); });
       }
       return next;
     });
@@ -1921,7 +1922,7 @@ function useCustomers(session: Session | null) {
       const next = typeof action === "function" ? (action as (value: Customer[]) => Customer[])(current) : action;
       fallback.setItems(next);
       if (session) {
-        void syncCustomers(previous, next).then(refreshCustomers).catch((error) => console.warn("[Zunion] Shared customers sync failed.", error));
+        void syncCustomers(previous, next).then(refreshCustomers).catch((error) => { console.warn("[Zunion] Shared customers sync failed.", error); showToast("تعذر حفظ العميل على الخادم. أعد المحاولة", "error"); });
       }
       return next;
     });
@@ -1984,7 +1985,7 @@ function useProducts(session: Session | null) {
       const next = typeof action === "function" ? (action as (value: Product[]) => Product[])(current) : action;
       fallback.setItems(next.map(productForStorage));
       if (session) {
-        void syncProducts(previous, next).then(refreshProducts).catch((error) => console.warn("[Zunion] Shared products sync failed.", error));
+        void syncProducts(previous, next).then(refreshProducts).catch((error) => { console.warn("[Zunion] Shared products sync failed.", error); showToast("تعذر حفظ المنتج على الخادم. أعد المحاولة", "error"); });
       }
       return next;
     });
@@ -2238,7 +2239,7 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
         if (!response.ok) throw new Error(apiErrorMessage(payload, "تعذر إرسال كود التحقق حالياً"));
         setResetStep("code");
         setResetCodeInput("");
-        setMessage(payload.devCode ? `كود التحقق التجريبي: ${payload.devCode}` : "تم إرسال كود التحقق إلى بريد المسؤول. اطلب الكود من المسؤول وأدخله هنا. الكود صالح لمدة 10 دقائق.");
+        setMessage(payload.devCode ? `كود التحقق التجريبي: ${payload.devCode}` : "تم بحمد الله إرسال كود التحقق إلى بريد المسؤول. اطلب الكود من المسؤول وأدخله هنا. الكود صالح لمدة 10 دقائق.");
         return;
       } catch (error) {
         setMessage(error instanceof Error ? error.message : "تعذر إرسال كود التحقق حالياً");
@@ -2249,7 +2250,7 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
     if (!localUsername) {
       setResetStep("code");
       setResetCodeInput("");
-      setMessage("تم إرسال كود التحقق إلى بريد المسؤول. اطلب الكود من المسؤول وأدخله هنا. الكود صالح لمدة 10 دقائق.");
+      setMessage("تم بحمد الله إرسال كود التحقق إلى بريد المسؤول. اطلب الكود من المسؤول وأدخله هنا. الكود صالح لمدة 10 دقائق.");
       return;
     }
     const code = String(Math.floor(100000 + Math.random() * 900000));
@@ -2305,7 +2306,7 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(apiErrorMessage(payload, "تعذر تغيير كلمة المرور. حاول مرة أخرى"));
-        finishReset("تم تغيير كلمة المرور بنجاح. يمكنك تسجيل الدخول الآن.");
+        finishReset("تم تغيير كلمة المرور بحمد الله. يمكنك تسجيل الدخول الآن.");
         return;
       } catch (error) {
         setMessage(error instanceof Error ? error.message : "تعذر الاتصال بالخادم. حاول مرة أخرى");
@@ -2319,7 +2320,7 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
     saveLocalPassword(localUsername, newPassword);
     localStorage.removeItem(resetCodeKey);
     addAudit(null, "PASSWORD_RESET", "auth", undefined, undefined, { email });
-    finishReset("تم تغيير كلمة المرور بنجاح. يمكنك تسجيل الدخول الآن.");
+    finishReset("تم تغيير كلمة المرور بحمد الله. يمكنك تسجيل الدخول الآن.");
   }
 
   function finishReset(successMessage: string) {
@@ -2350,7 +2351,7 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
     return (
       <LoginShell compact onSubmit={submitResetCode}>
           <h1 className="zl-step-title">كود التحقق</h1>
-          <p className="zl-step-sub">تم إرسال كود التحقق إلى بريد المسؤول. اطلب الكود من المسؤول ثم أدخل الكود المكوّن من 6 أرقام هنا للمستخدم: <strong>{resetEmail}</strong></p>
+          <p className="zl-step-sub">تم بحمد الله إرسال كود التحقق إلى بريد المسؤول. اطلب الكود من المسؤول ثم أدخل الكود المكوّن من 6 أرقام هنا للمستخدم: <strong>{resetEmail}</strong></p>
           <label className="zl-plain-label">كود التحقق</label>
           <input value={resetCodeInput} className="zl-plain-input" onChange={(event) => setResetCodeInput(event.target.value)} inputMode="numeric" maxLength={6} autoComplete="one-time-code" />
           {message && <div className={`zl-notice${/^(تم |إذا كان|كود التحقق|جار)/.test(message) ? " zl-notice-info" : ""}`} role="alert">{message}</div>}
@@ -2445,7 +2446,7 @@ function OptionalPasswordChangePanel({ session, onChanged }: { session: Session;
         setCurrentPassword("");
         setNewPassword("");
         setConfirmPassword("");
-        setMessage("تم تغيير كلمة المرور بنجاح");
+        setMessage("تم تغيير كلمة المرور بحمد الله");
         return;
       } catch (error) {
         return setMessage(error instanceof Error ? error.message : "تعذر الاتصال بالخادم. حاول مرة أخرى");
@@ -2462,7 +2463,7 @@ function OptionalPasswordChangePanel({ session, onChanged }: { session: Session;
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
-    setMessage("تم تغيير كلمة المرور بنجاح");
+    setMessage("تم تغيير كلمة المرور بحمد الله");
   }
 
   return (
@@ -4929,7 +4930,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
         [key === "logoImage" ? "logoImageSource" : "workOrderImageSource"]: "clipboard",
         [key === "logoImage" ? "logoImageSize" : "workOrderImageSize"]: file.size,
       } as Partial<OperationItem>);
-      setImageMessage(index, key, "تم لصق الصورة بنجاح");
+      setImageMessage(index, key, "تم لصق الصورة بحمد الله");
     } catch {
       setImageMessage(index, key, "حدث خطأ أثناء لصق الصورة");
     }
@@ -5121,7 +5122,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
       const ok = await saveExistingDraft();
       if (ok) {
         resetForNextOrder();
-        setDraftNotice("تم حفظ الأوردر مؤقتًا بنجاح");
+        setDraftNotice("تم حفظ الأوردر مؤقتًا بحمد الله");
         onDraftCompleted?.();
       }
       return ok;
@@ -5177,7 +5178,7 @@ function OrderForm({ initial, startAsDraft = false, customers = [], products = [
         setForm((current) => calculate({ ...current, id: saved.id, order_number: saved.order_number, updated_at: new Date().toISOString() }));
         baselineRef.current = null;
       }
-      setDraftNotice("تم حفظ الأوردر مؤقتًا بنجاح");
+      setDraftNotice("تم حفظ الأوردر مؤقتًا بحمد الله");
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "تعذر حفظ المسودة. حاول مرة أخرى.");
       setSaving(false);
@@ -5754,7 +5755,7 @@ function DraftsPage({ orders, onResume, onDelete }: { orders: Order[]; onResume:
     setNotice("");
     try {
       await onDelete?.(target);
-      setNotice("تم حذف المسودة بنجاح");
+      setNotice("تم حذف المسودة بحمد الله");
       setConfirmOrder(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر حذف المسودة. حاول مرة أخرى.");
@@ -6078,7 +6079,7 @@ function ImageInputWithClipboard({ label, value, fileName, fileSize, source, act
         </div>
       )}
       <div className="image-file-meta">
-        {fileName && <span>{source === "clipboard" ? `تم لصق الصورة بنجاح - ${fileName}` : fileName}</span>}
+        {fileName && <span>{source === "clipboard" ? `تم لصق الصورة بحمد الله - ${fileName}` : fileName}</span>}
         {fileSize ? <small>{formatFileSize(fileSize)}</small> : null}
         {status && <small>{status}</small>}
       </div>
@@ -6530,7 +6531,7 @@ function MachineDistributionPage({ orders, session, machines, onMachinesChanged,
       });
       setAssignments(current => [...current.filter(a=>a.id!==assignment.id),assignment]);
       publishProductionChange();
-      setMsg(`تم توزيع الأوردر على ${modal.machine}`);
+      setMsg(`تم بحمد الله توزيع الأوردر على ${modal.machine}`);
       setAddModal(null);
       return true;
     } catch (error) {
@@ -6558,7 +6559,7 @@ function MachineDistributionPage({ orders, session, machines, onMachinesChanged,
       publishProductionChange();
       setEditModal({ kind: "edit", assignmentId: data.assignment.id, machine: data.assignment.machine_name });
       setMoveTarget(data.assignment.machine_name);
-      setMsg(`تم نقل الأوردر إلى ${data.assignment.machine_name}`);
+      setMsg(`تم بحمد الله نقل الأوردر إلى ${data.assignment.machine_name}`);
       return true;
     } catch (error) {
       setErr(error instanceof Error ? error.message : "تعذر نقل الأوردر");
@@ -6592,7 +6593,7 @@ function MachineDistributionPage({ orders, session, machines, onMachinesChanged,
         const idx = ids.indexOf(a.id);
         return idx >= 0 ? { ...a, position: idx + 1 } : a;
       }));
-      setMsg("تم ترتيب الطابور");
+      setMsg("تم بحمد الله ترتيب الطابور");
     } catch (error) {
       setErr(error instanceof Error ? error.message : "تعذر ترتيب الطابور");
     } finally {
@@ -6610,7 +6611,7 @@ function MachineDistributionPage({ orders, session, machines, onMachinesChanged,
       await backendJson(`/api/machine-assignments/${encodeURIComponent(modal.assignmentId)}`, { method: "DELETE" });
       setAssignments((current) => current.filter((a) => a.id !== modal.assignmentId));
       publishProductionChange();
-      setMsg("تمت إزالة الأوردر من الجدول (الأوردر نفسه لم يُحذف)");
+      setMsg("تمت بحمد الله إزالة الأوردر من الجدول (الأوردر نفسه لم يُحذف)");
       setEditModal(null);
     } catch (error) {
       setErr(error instanceof Error ? error.message : "تعذر إزالة الأوردر");
@@ -6885,13 +6886,6 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
   const [finishingLoading, setFinishingLoading] = useState(false);
   const [finishingError, setFinishingError] = useState("");
   const wsWrapRef = useRef<HTMLDivElement | null>(null);
-  // Non-blocking success toast (e.g. after إنهاء in التشغيل); auto-dismisses.
-  const [toast, setToast] = useState<string>("");
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 3500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
     const next = { ...record };
@@ -6917,7 +6911,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
       publishProductionChange(id);
       setQueueRefresh(value => value + 1);
       onFinished?.(id);
-      setToast("تم إنهاء التشغيل وتحويل الأوردر إلى التشطيب بنجاح");
+      showToast("تم إنهاء التشغيل وتحويل الأوردر إلى التشطيب بحمد الله");
     }).catch((failure: Error & { status?: number }) => {
       // Show why the server refused; its few English replies get an Arabic reason.
       const reason = /[\u0600-\u06FF]/.test(failure.message) ? failure.message
@@ -7562,7 +7556,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
           // as "تم الانتهاء") with all its data; the user stays on this page.
           if (patch.work_stage === "completed") {
             setFinishingRows((current) => current.filter((row) => row.id !== id));
-            setToast("تم الانتهاء من الأوردر بنجاح");
+            showToast("تم الانتهاء من الأوردر بحمد الله");
           }
           setCellSaving((current) => withoutKey(current, key));
         })
@@ -7829,7 +7823,7 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
             // leaves this list and shows in التشطيب on its own. Stay on التشغيل and
             // confirm with a non-blocking toast instead of navigating away.
             onFinished?.(id);
-            setToast("تم إنهاء التشغيل وتحويل الأوردر إلى التشطيب بنجاح");
+            showToast("تم إنهاء التشغيل وتحويل الأوردر إلى التشطيب بحمد الله");
           }
           setCellSaving((current) => withoutKey(current, key));
         })
@@ -8083,7 +8077,6 @@ function OrdersPage({ orders, setOrders, session, queue, machines = [], onCustom
   return (
     <>
       {body}
-      {toast && <div className="ws-toast" role="status">{toast}</div>}
     </>
   );
 }
@@ -8336,11 +8329,11 @@ function AttendancePage({ session }: { session: Session }) {
         {error && <p className="tab-confirm-error">{error}</p>}
         {summary && (
           <div className="attendance-result notice">
-            تم الاستيراد: {formatNumber(summary.createdEmployees)} موظف جديد، {formatNumber(summary.insertedPunches)} حركة مضافة،
+            تم بحمد الله الاستيراد: {formatNumber(summary.createdEmployees)} موظف جديد، {formatNumber(summary.insertedPunches)} حركة مضافة،
             {" "}{formatNumber(summary.duplicatePunches)} حركة مكررة تم تجاهلها
             {summary.skippedAmbiguousPunches > 0 && <>، {formatNumber(summary.skippedAmbiguousPunches)} حركة لأسماء غير محددة لم تُضف</>}.
             {summary.months.length > 0 && <> الأشهر: {summary.months.join("، ")}.</>}
-            {canSalaries && <> تم احتساب المرتبات تلقائياً في كشف المرتبات بالأسفل.</>}
+            {canSalaries && <> تم بحمد الله احتساب المرتبات تلقائياً في كشف المرتبات بالأسفل.</>}
             {canSalaries && (summary.unsetPayEmployees ?? 0) > 0 && <strong className="attendance-warn"> حدّد طريقة الحساب لـ {formatNumber(summary.unsetPayEmployees ?? 0)} موظف.</strong>}
           </div>
         )}
@@ -8472,7 +8465,7 @@ function ImportExport({ orders, setOrders, session }: { orders: Order[]; setOrde
     });
     setOrders((current) => [...imported, ...current]);
     addAudit(session, "ORDERS_IMPORTED", "orders", undefined, undefined, { imported: imported.length, skipped: errors.length });
-    setSummary(`تم استيراد ${imported.length} صف. تم تخطي ${errors.length} صف. ${errors.slice(0, 3).join(" ")}`);
+    setSummary(`تم بحمد الله استيراد ${imported.length} صف. تم تخطي ${errors.length} صف. ${errors.slice(0, 3).join(" ")}`);
   }
 
   return (
@@ -8863,7 +8856,7 @@ function FinancePageModern({ session, period, onOrderClick }: { session: Session
       setExpenseType("");
       setItemName('');setItemQuantity('');setItemPrice('');
       setPayerName('');setFinancialOrder(null);
-      setNotice("تم حفظ المعاملة بنجاح");
+      setNotice("تم حفظ المعاملة بحمد الله");
       setFormOpen(false);
       setReloadKey((key) => key + 1);
     } catch (err) {
@@ -9165,7 +9158,7 @@ function ProductManagerPage({ products, setProducts, session }: { products: Prod
         productImageName: file.name,
       }));
       setProductImageSource(source);
-      setProductImageStatus(source === "clipboard" ? "تم لصق الصورة بنجاح" : "تم اختيار الصورة بنجاح");
+      setProductImageStatus(source === "clipboard" ? "تم لصق الصورة بحمد الله" : "تم اختيار الصورة بحمد الله");
     } catch {
       setProductImageStatus("حدث خطأ أثناء معالجة الصورة");
     }
@@ -9322,7 +9315,7 @@ function ProductsListPage({ products, setProducts, session }: { products: Produc
     try {
       const dataUrl = await fileToDataUrl(file);
       setEditing((current) => current ? normalizeProduct({ ...current, productImage: dataUrl, productImageName: file.name }) : current);
-      setImageStatus(source === "clipboard" ? "تم لصق الصورة" : "تم اختيار الصورة");
+      setImageStatus(source === "clipboard" ? "تم بحمد الله لصق الصورة" : "تم بحمد الله اختيار الصورة");
     } catch {
       setImageStatus("تعذرت معالجة الصورة");
     }
@@ -10284,7 +10277,7 @@ function ZunionApp() {
     const readyMade = order.order_type === "ساده";
     addAudit(session, readyMade ? "ORDER_CREATED" : "ORDER_SENT_TO_OPERATION", "orders", saved.id, previous, saved);
     if (!readyMade) setWorkerGoOrderId(saved.id);
-    setSentNotice(readyMade ? "تم حفظ الأوردر الساده في الأرشيف وحساب العميل" : "تم حفظ الأوردر وإرساله للتشغيل بنجاح");
+    setSentNotice(readyMade ? "تم بحمد الله حفظ الأوردر الساده في الأرشيف وحساب العميل" : "تم حفظ الأوردر وإرساله للتشغيل بحمد الله");
     navigateAfterOrderSubmission("new");
     return saved;
   }
@@ -10492,18 +10485,18 @@ function ZunionApp() {
       case "orders":
         return <OrdersPage orders={orders} setOrders={setOrders} session={session} onCustomerClick={(code, name) => setCustomerDrawer({ code, name })} onOrderClick={onOrderNumberClickTracking} />;
       case "new":
-        return <OrderForm customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveNew} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بنجاح"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
+        return <OrderForm customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveNew} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بحمد الله"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
       case "drafts":
         return <DraftsPage orders={orders} onResume={resumeDraft} onDelete={canDeleteOrder(currentRole) ? deleteDraft : undefined} />;
       case "draftEdit": {
         const draft = tab.recordId ? orders.find((item) => item.id === tab.recordId && item.draft) : null;
         if (!draft) return <ErrorPanel message="لم يتم العثور على المسودة المطلوبة" />;
-        return <OrderForm initial={draft} startAsDraft customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={(order) => saveDraftOrder({ ...order, draft: true, workStage: "new", order_status: "جديد" })} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بنجاح"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
+        return <OrderForm initial={draft} startAsDraft customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={(order) => saveDraftOrder({ ...order, draft: true, workStage: "new", order_status: "جديد" })} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بحمد الله"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(order) => printOrderFromForm(order, orders)} tabId={tab.id} closeSaveMode="draft" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} onRetryDraftNavigation={() => { if (draftNavTargetRef.current) void finishDraftNavigation(); else void tabControllers.current.get(tab.id)?.saveForClose(); }} />;
       }
       case "editOrder": {
         const order = tab.recordId ? findOrderByKey(tab.recordId) : null;
         if (!order) return <ErrorPanel message="لم يتم العثور على الأوردر المطلوب" />;
-        return <OrderForm initial={order} customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveEdited} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بنجاح"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} canEdit={canEditOrder(order) && (orderTabEdit[tab.recordId ?? ""] ?? false)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(ord) => printOrderFromForm(ord, orders)} tabId={tab.id} closeSaveMode="save" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} />;
+        return <OrderForm initial={order} customers={customers} products={products} parties={parties} canAddProduct={isMaster || isOperator} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} onAddProduct={() => openView("addProduct")} onSave={saveEdited} onSaveDraft={saveDraftOrder} onDraftCompleted={() => { setSentNotice("تم حفظ الأوردر مؤقتًا بحمد الله"); navigateAfterOrderSubmission("new"); }} onSendToProduction={sendOrderToOperation} onCancel={() => requestCloseTab(tab.id)} canEdit={canEditOrder(order) && (orderTabEdit[tab.recordId ?? ""] ?? false)} onViewImage={openImageViewer} onOpenOrder={openOrderFromSearch} onPrint={(ord) => printOrderFromForm(ord, orders)} tabId={tab.id} closeSaveMode="save" onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} />;
       }
       case "addCustomer":
         return <AddCustomerPage customers={customers} setCustomers={setCustomers} session={session} parties={parties} canManageParties={isMaster} onCreateParty={createParty} onUpdateParty={updateParty} tabId={tab.id} onDirtyChange={reportDirty(tab.id)} registerActions={registerTabActions(tab.id)} />;
@@ -10620,7 +10613,7 @@ function ZunionApp() {
           {createdOrder && (
             <section className="panel created-order-panel">
               <div>
-                <h2>تم إنشاء الأوردر وحفظه بنجاح</h2>
+                <h2>تم إنشاء الأوردر وحفظه بحمد الله</h2>
                 <p className="muted">رقم الأوردر: <span className="data-value">{createdOrder.order_number}</span></p>
               </div>
               {canPrintCreatedOrder && (

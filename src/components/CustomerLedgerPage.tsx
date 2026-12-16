@@ -433,7 +433,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
       });
       window.dispatchEvent(new Event("finance-changed"));
       setPayOpen(false);
-      setNotice({ text: "تم تسجيل الدفعة بنجاح", ok: true });
+      setNotice({ text: "تم تسجيل الدفعة بحمد الله", ok: true });
       setTick((value) => value + 1);
     } catch (err) {
       payLock.current = false;
@@ -467,7 +467,7 @@ export default function CustomerLedgerPage({ customers, parties, session, initia
       });
       setOpenModal(false);
       setPeriodId("");
-      setNotice({ text: "تم فتح حساب جديد وترحيل الرصيد بنجاح", ok: true });
+      setNotice({ text: "تم فتح حساب جديد وترحيل الرصيد بحمد الله", ok: true });
       setTick((value) => value + 1);
     } catch (err) {
       openLock.current = false;

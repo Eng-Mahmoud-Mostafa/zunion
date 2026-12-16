@@ -24,7 +24,7 @@ export default function FinancialPeriodActions({period,canManage}:{period:string
     <form className="finance-form" onSubmit={async event=>{event.preventDefault();if(busy.current)return;busy.current=true;setSaving(true);setError('');setNotice('');
      try{const result=mode==='transfer'?await periodApi('/transfer',{sourceId:source,targetId:target}):await periodApi('',{kind:mode,anchor});
       if(mode==='transfer'&&!result.transfer?.id||mode!=='transfer'&&!result.period?.id)throw Error('لم يؤكد الخادم حفظ العملية');
-      await load();window.dispatchEvent(new Event('finance-period-changed'));setNotice(mode==='transfer'?'تم ترحيل الصافي مرة واحدة وإغلاق الفترة المصدر؛ الترحيل ليس إيراداً أو مصروفاً جديداً.':`تم فتح ${labels[mode as Kind]}: ${result.period.from_date?.slice(0,10)} — ${inclusiveEnd(result.period.to_date)}`);
+      await load();window.dispatchEvent(new Event('finance-period-changed'));setNotice(mode==='transfer'?'تم بحمد الله ترحيل الصافي مرة واحدة وإغلاق الفترة المصدر؛ الترحيل ليس إيراداً أو مصروفاً جديداً.':`تم بحمد الله فتح ${labels[mode as Kind]}: ${result.period.from_date?.slice(0,10)} — ${inclusiveEnd(result.period.to_date)}`);
      }catch(e){setError(e instanceof Error?e.message:'تعذر الحفظ');}finally{busy.current=false;setSaving(false);}
     }}>
      <fieldset disabled={saving} className="finance-fields">

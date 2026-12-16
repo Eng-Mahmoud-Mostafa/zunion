@@ -46,7 +46,7 @@ export default function CustomerTracking({ orderId, orderNumber, customerName }:
         <MessageCircle size={16} /> إرسال للعميل واتساب
       </a>
       <button type="button" className="primary-btn nf-btn" onClick={() => void copy()}>
-        <Link2 size={16} /> {copied ? "تم النسخ" : "نسخ رابط المتابعة"}
+        <Link2 size={16} /> {copied ? "تم بحمد الله النسخ" : "نسخ رابط المتابعة"}
       </button>
     </>
   );

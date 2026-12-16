@@ -60,7 +60,7 @@ export default function LedgerEntryEditor({ entry, customerId, onClose, onSaved 
         throw new Error(body.message || "تعذر حفظ التعديل");
       }
       window.dispatchEvent(new Event("finance-changed"));
-      onSaved(method === "DELETE" ? "تم حذف العملية" : "تم حفظ التعديل");
+      onSaved(method === "DELETE" ? "تم بحمد الله حذف العملية" : "تم بحمد الله حفظ التعديل");
     } catch (failure) {
       setError((failure as Error).message);
       setBusy(false);

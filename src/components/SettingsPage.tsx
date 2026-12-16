@@ -892,7 +892,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       await settingsRequest("/api/settings/admin-email", { method: "PUT", body: JSON.stringify({ email, currentPassword: adminMailForm.password }) });
       setAdminMail({ email, source: "settings", loaded: true, loading: false, error: "" });
       setAdminMailForm({ email, password: "" });
-      showNotice("success", "تم تحديث بريد المسؤول بنجاح");
+      showNotice("success", "تم تحديث بريد المسؤول بحمد الله");
     } catch (error: unknown) {
       setAdminMailError(error instanceof Error && error.message ? error.message : "تعذر حفظ البريد، يرجى المحاولة مرة أخرى");
     } finally {
@@ -968,7 +968,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
         const created = payload.user ? userFromServer(payload.user) : buildLocalUser(username);
         persistUsers([created, ...users]);
         onAudit("USER_CREATED", "users", created.id, undefined, { username, role: created.role });
-        showNotice("success", "تم إنشاء المستخدم بنجاح");
+        showNotice("success", "تم إنشاء المستخدم بحمد الله");
       } else {
         const target = users.find((user) => user.id === editingUserId);
         if (!target) throw new Error("تعذر العثور على المستخدم");
@@ -984,7 +984,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
         }, null);
         persistUsers(users.map((user) => (user.id === editingUserId ? { ...user, username, fullName: userForm.fullName.trim(), role: userForm.role, status: userForm.status, mustChangePassword: userForm.mustChangePassword } : user)));
         onAudit(userForm.role !== target.role ? "USER_ROLE_CHANGED" : "USER_UPDATED", "users", editingUserId, { role: target.role }, { role: userForm.role });
-        showNotice("success", "تم تحديث بيانات المستخدم بنجاح");
+        showNotice("success", "تم تحديث بيانات المستخدم بحمد الله");
       }
       setUserModal(null);
     } catch (error: unknown) {
@@ -1028,7 +1028,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       }, null);
       persistUsers(users.map((user) => (user.id === target.id ? { ...user, password: "", mustChangePassword: passwordForm.mustChangePassword } : user)));
       onAudit("PASSWORD_RESET_BY_MASTER", "users", target.id, undefined, { username: target.username, mustChangePassword: passwordForm.mustChangePassword });
-      showNotice("success", `تم تغيير كلمة مرور ${target.username} بنجاح`);
+      showNotice("success", `تم تغيير كلمة مرور ${target.username} بحمد الله`);
       setPasswordModalUserId("");
     } catch (error: unknown) {
       setPasswordFormError(error instanceof Error ? error.message : "تعذر تغيير كلمة المرور");
@@ -1063,7 +1063,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       await apiRequest(`/api/users/${encodeURIComponent(target.id)}/status`, { method: "PATCH", body: JSON.stringify({ status: nextStatus }) }, null);
       persistUsers(users.map((user) => (user.id === target.id ? { ...user, status: nextStatus } : user)));
       onAudit(nextStatus === "active" ? "USER_ACTIVATED" : "USER_DEACTIVATED", "users", target.id, { status: target.status }, { status: nextStatus });
-      showNotice("success", nextStatus === "active" ? "تم تفعيل المستخدم" : "تم إيقاف المستخدم");
+      showNotice("success", nextStatus === "active" ? "تم بحمد الله تفعيل المستخدم" : "تم بحمد الله إيقاف المستخدم");
       setConfirm(null);
       void refreshUsers();
     } catch (error: unknown) {
@@ -1088,7 +1088,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       await apiRequest(`/api/users/${encodeURIComponent(target.id)}`, { method: "DELETE" }, null);
       persistUsers(users.filter((user) => user.id !== target.id));
       onAudit("USER_DELETED", "users", target.id, { username: target.username }, undefined);
-      showNotice("success", "تم حذف المستخدم");
+      showNotice("success", "تم بحمد الله حذف المستخدم");
       setConfirm(null);
       void refreshUsers();
     } catch (error: unknown) {
@@ -1122,7 +1122,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       setRoleForm({ name: "", description: "" });
       setRoleFormError("");
       setSelectedRoleId(created.id);
-      showNotice("success", "تم إنشاء الدور بنجاح");
+      showNotice("success", "تم إنشاء الدور بحمد الله");
     } catch (error: unknown) {
       setRoleFormError(error instanceof Error ? error.message : "تعذر إنشاء الدور");
     } finally {
@@ -1158,7 +1158,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       persistRoles(sortRoles(roles).map((item) => (item.id === selectedRole.id ? { ...item, permissions: roleDraft, updatedAt: new Date().toISOString() } : item)));
       onAudit("ROLE_PERMISSIONS_CHANGED", "roles", selectedRole.id, { permissions: selectedRole.permissions }, { permissions: roleDraft });
       setRoleDirty(false);
-      showNotice("success", `تم حفظ صلاحيات دور ${roleLabel(selectedRole.name)}`);
+      showNotice("success", `تم بحمد الله حفظ صلاحيات دور ${roleLabel(selectedRole.name)}`);
     } catch (error: unknown) {
       showNotice("error", error instanceof Error ? error.message : "تعذر حفظ صلاحيات الدور");
     } finally {
@@ -1177,7 +1177,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       }, null);
       persistRoles(sortRoles(roles).map((item) => (item.id === selectedRole.id ? { ...item, ...patch, updatedAt: new Date().toISOString() } : item)));
       onAudit("ROLE_UPDATED", "roles", selectedRole.id, { description: selectedRole.description, status: selectedRole.status }, patch);
-      showNotice("success", "تم تحديث بيانات الدور");
+      showNotice("success", "تم بحمد الله تحديث بيانات الدور");
     } catch (error: unknown) {
       showNotice("error", error instanceof Error ? error.message : "تعذر تحديث الدور");
     } finally {
@@ -1195,7 +1195,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       await apiRequest(`/api/roles/${encodeURIComponent(target.id)}`, { method: "DELETE" }, null);
       persistRoles(roles.filter((item) => item.id !== target.id));
       onAudit("ROLE_DELETED", "roles", target.id, { name: target.name }, undefined);
-      showNotice("success", "تم حذف الدور");
+      showNotice("success", "تم بحمد الله حذف الدور");
       setConfirm(null);
     } catch (error: unknown) {
       showNotice("error", error instanceof Error ? error.message : "تعذر حذف الدور");
@@ -1215,7 +1215,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       persistUsers(users.map((user) => (user.id === selectedOverrideUser.id ? { ...user, permissionOverrides: overrideDraft } : user)));
       onAudit("USER_PERMISSIONS_CHANGED", "users", selectedOverrideUser.id, { permissionOverrides: selectedOverrideUser.permissionOverrides }, { permissionOverrides: overrideDraft });
       setOverrideDirty(false);
-      showNotice("success", `تم حفظ صلاحيات ${selectedOverrideUser.username}`);
+      showNotice("success", `تم بحمد الله حفظ صلاحيات ${selectedOverrideUser.username}`);
     } catch (error: unknown) {
       showNotice("error", error instanceof Error ? error.message : "تعذر حفظ صلاحيات المستخدم");
     } finally {
@@ -1236,7 +1236,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
         persistUsers(users.map((user) => (user.status === "active" ? { ...user, password: LOCAL_BULK_RESET_PASSWORD, mustChangePassword: false } : user)));
         onAudit("BULK_PASSWORD_RESET", "users", undefined, undefined, { actingMaster: username, affectedUsers: activeTargets.length });
         setConfirm(null);
-        showNotice("success", `تمت إعادة تعيين كلمات مرور ${activeTargets.length} مستخدم. يجب تسجيل الدخول مرة أخرى.`);
+        showNotice("success", `تمت بحمد الله إعادة تعيين كلمات مرور ${activeTargets.length} مستخدم. يجب تسجيل الدخول مرة أخرى.`);
         localStorage.removeItem(sessionKey);
         window.setTimeout(() => window.location.reload(), 900);
         return;
@@ -1247,7 +1247,7 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
       });
       onAudit("BULK_PASSWORD_RESET", "users", undefined, undefined, { actingMaster: username, affectedUsers: payload.affectedUsers });
       setConfirm(null);
-      showNotice("success", `تمت إعادة تعيين كلمات مرور ${payload.affectedUsers} مستخدم. يجب تسجيل الدخول مرة أخرى.`);
+      showNotice("success", `تمت بحمد الله إعادة تعيين كلمات مرور ${payload.affectedUsers} مستخدم. يجب تسجيل الدخول مرة أخرى.`);
       localStorage.removeItem(sessionKey);
       window.setTimeout(() => window.location.reload(), 900);
     } catch (error: unknown) {

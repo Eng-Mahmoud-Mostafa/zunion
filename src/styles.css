@@ -10899,3 +10899,5 @@ a.cl-pill.red:hover { background: #b80f19; }
 @media (max-width: 860px) { .fp-months { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .fp-months { grid-template-columns: minmax(0, 1fr); } .fp-month:not(#_) { min-height: 0; } }
 .fp-month:not(#_) svg, .fp-month:not(#_) svg * { stroke: currentColor !important; }
+.ws-toast-error { background: #dc2626; }
+#app-toast { z-index: 100020; }
