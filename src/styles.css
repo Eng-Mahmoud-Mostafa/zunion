@@ -8615,7 +8615,7 @@ input[type="number"] {
    dashboard quick-grid cards, pagination, and selection chips
    (.account-buttons). Ordinary text/inputs/dropdowns untouched.
    ================================================================ */
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *),
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *),
 :where(.app) label.file-btn,
 :where(.app) a.cd-action-btn {
   background-color: #ED1525 !important;
@@ -8624,16 +8624,16 @@ input[type="number"] {
   white-space: nowrap;
 }
 
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-role-item) *,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.settings-role-item) *,
 :where(.app) label.file-btn *,
 :where(.app) a.cd-action-btn * {
   color: #FFFFFF !important;
 }
 
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):hover,
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):focus,
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):focus-visible,
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):active,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):hover,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):focus,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):focus-visible,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-parent-nav):not(.sidebar-toggle):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):active,
 :where(.app) label.file-btn:hover,
 :where(.app) label.file-btn:focus-within,
 :where(.app) a.cd-action-btn:hover,
@@ -8644,14 +8644,14 @@ input[type="number"] {
   color: #FFFFFF !important;
 }
 
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):active {
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):active {
   background-color: #a61114 !important;
   border-color: #a61114 !important;
 }
 
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled,
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled:hover,
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled:active {
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):disabled,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):disabled:hover,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):disabled:active {
   background-color: #ED1525 !important;
   border-color: #ED1525 !important;
   color: #FFFFFF !important;
@@ -8659,12 +8659,12 @@ input[type="number"] {
   cursor: not-allowed !important;
 }
 
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.ws-management-modal *):disabled * {
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat):not(.ws-management-modal *):disabled * {
   color: #FFFFFF !important;
 }
 
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card) svg,
-:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card) svg *,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat) svg,
+:where(.app) button:not(:where(.dd-ctrl)):not(.sidebar-item):not(.sidebar-parent):not(.sidebar-subitem):not(.sidebar-close):not(.sidebar-logout):not(.sidebar-overlay):not(.logo-secret-button):not(.top-logo-button):not(.hamburger-btn):not(.topbar-bell):not(.action-card):not(.settings-flat) svg *,
 :where(.app) label.file-btn svg,
 :where(.app) a.cd-action-btn svg {
   color: #FFFFFF !important;
@@ -9563,29 +9563,26 @@ input[type="number"] {
 
 .settings-search { display: inline-flex; align-items: center; gap: 10px; width: 100%; max-width: 420px; height: 42px; padding: 0 14px; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; }
 
-.settings-nav { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
-
-.settings-nav-item { display: flex; align-items: center; gap: 12px; width: 100%; height: 56px; padding: 0 16px; border: 0; border-radius: 12px; background: #ed1525 !important; color: #fff !important; text-align: right; }
-
-.settings-nav-item.active { background: #a61114 !important; }
-
-.settings-nav-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,0.18); }
-
-.settings-nav-icon svg { color: #fff !important; stroke: #fff !important; }
-
-.settings-nav-copy strong { font-size: 14px; font-weight: 800; color: #fff !important; }
-
-.settings-nav-copy .muted { display: none; }
-
+.settings-layout { display: grid; grid-template-columns: 230px minmax(0,1fr); gap: 20px; align-items: start; }
+.settings-nav { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.settings-nav-group { display: flex; flex-direction: column; gap: 2px; }
+.settings-nav-heading { padding: 0 10px 4px; font-size: 12px; font-weight: 700; opacity: 0.6; }
+.settings-page .settings-nav-item { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0 !important; border-radius: 8px; background: transparent !important; color: inherit !important; box-shadow: none !important; font-size: 14px; font-weight: 700; cursor: pointer; }
+.settings-page .settings-nav-item svg { flex: 0 0 auto; color: inherit !important; stroke: currentColor !important; }
+.settings-page .settings-nav-item:hover { background: rgba(127,127,127,0.12) !important; }
+.settings-page .settings-nav-item.active { background: #ed1525 !important; color: #fff !important; }
+.settings-page .settings-nav-item * { color: inherit !important; }
+.settings-page .settings-nav-item .badge { color: #374151 !important; }
+.settings-nav-copy { flex: 1 1 auto; text-align: start; }
 .settings-content { display: flex; flex-direction: column; gap: 20px; }
 
 .settings-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; }
 
-.settings-stat-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }
+.settings-stat-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr)); gap: 16px; }
 
-@media (max-width:1280px){.settings-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.settings-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1280px){.settings-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
-@media (max-width:768px){.settings-nav{grid-template-columns:1fr}.settings-stat-grid{grid-template-columns:1fr}}
+@media (max-width:768px){.settings-stat-grid{grid-template-columns:1fr}}
 
 /* ================================================================
    Settings inner layout (users, roles, permissions, parties,
@@ -10904,3 +10901,17 @@ a.cl-pill.red:hover { background: #b80f19; }
 .popup-minimized-bar button:not(#_) svg { flex: none; color: #111827 !important; stroke: currentColor !important; }
 .popup-minimized-bar .chip-restore:not(#_) span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #111827 !important; }
 .popup-minimized-bar .chip-close:not(#_) { border-inline-start: 1px solid #e2e8f0 !important; padding: 0 10px; }
+
+/* Settings overview cards open their section; on narrow screens the menu becomes a strip. */
+.settings-page .settings-stat-link { width: 100%; height: auto; justify-content: flex-start; text-align: start; cursor: pointer; font: inherit; box-shadow: none !important; }
+.settings-page .settings-stat-link:hover { border-color: #ed1525; }
+.settings-page .settings-stat-copy { display: flex; flex-direction: column; }
+.settings-page .settings-attention { display: flex; align-items: flex-start; gap: 12px; border-inline-start: 4px solid #d97706; }
+.settings-page .settings-attention p { margin: 4px 0 0; }
+@media (max-width: 900px) {
+  .settings-layout { grid-template-columns: minmax(0,1fr); }
+  .settings-nav { position: static; flex-direction: row; overflow-x: auto; }
+  .settings-nav-group { flex-direction: row; }
+  .settings-nav-heading { display: none; }
+  .settings-page .settings-nav-item { width: auto; white-space: nowrap; }
+}

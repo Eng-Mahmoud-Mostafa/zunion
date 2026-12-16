@@ -221,6 +221,13 @@ const SECTIONS: Array<{ id: SectionId; label: string; description: string; icon:
   { id: "adminMail", label: "بريد المسؤول", description: "البريد الذي تصل إليه أكواد استعادة كلمة المرور", icon: Mail },
 ];
 
+const SECTION_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
+  { label: "", ids: ["overview"] },
+  { label: "الناس", ids: ["users", "customers", "roles"] },
+  { label: "التشغيل", ids: ["departments", "resources"] },
+  { label: "النظام", ids: ["finance", "security", "adminMail"] },
+];
+
 const WORKER_DEPARTMENT_LABELS: Record<string, string> = {
   operation: "التشغيل",
   printing: "الطباعة",
@@ -1317,19 +1324,16 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
   });
 
   const renderOverview = () => {
-    const activeUsers = users.filter((user) => user.status === "active").length;
-    const inactiveUsers = users.length - activeUsers;
-    const activeWorkers = (workers || []).filter((item) => item.active).length;
-    const activeMachines = (machines || []).filter((item) => item.active).length;
-    const cards = [
-      { label: "إجمالي المستخدمين", value: users.length, icon: Users, tone: "blue" },
-      { label: "حسابات مفعلة", value: activeUsers, icon: Check, tone: "green" },
-      { label: "حسابات موقوفة", value: inactiveUsers, icon: Ban, tone: "gray" },
-      { label: "حسابات اداره عامه فعالة", value: activeMasterCount(users), icon: ShieldCheck, tone: "violet" },
-      { label: "الأدوار", value: roles.length, icon: KeyRound, tone: "amber" },
-      { label: "العمال المسجلون", value: workers === null ? "—" : activeWorkers, icon: Factory, tone: "blue" },
-      { label: "الماكينات المعتمدة", value: machines === null ? "—" : activeMachines, icon: Cpu, tone: "green" },
-      { label: "فترات شهرية مفتوحة", value: periods === null ? "—" : periods.length, icon: WalletCards, tone: "amber" },
+    const active = users.filter((user) => user.status === "active");
+    const masters = activeMasterCount(users);
+    const withOverrides = users.filter((user) => user.permissionOverrides.allow.length + user.permissionOverrides.deny.length > 0).length;
+    const mustChange = active.filter((user) => user.mustChangePassword);
+    const cards: Array<{ label: string; value: number | string; hint?: string; icon: typeof Users; tone: string; to: SectionId }> = [
+      { label: "المستخدمين", value: users.length, hint: `${active.length} مفعل · ${users.length - active.length} موقوف`, icon: Users, tone: "blue", to: "users" },
+      { label: "حسابات اداره عامه فعالة", value: masters, hint: masters <= 1 ? "لا يمكن حذف أو إيقاف آخر حساب" : "", icon: ShieldCheck, tone: "violet", to: "users" },
+      { label: "الأدوار", value: roles.length, hint: `${withOverrides} مستخدم بصلاحيات مخصصة`, icon: KeyRound, tone: "amber", to: "roles" },
+      { label: "العمال المسجلون", value: workers === null ? "—" : workers.filter((item) => item.active).length, icon: Factory, tone: "blue", to: "departments" },
+      { label: "الماكينات المعتمدة", value: machines === null ? "—" : machines.filter((item) => item.active).length, icon: Cpu, tone: "green", to: "resources" },
     ];
     return (
       <>
@@ -1343,35 +1347,36 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
           <div className="settings-card-head">
             <div>
               <h2>نظرة عامة</h2>
-              <p className="muted">ملخص مباشر لحالة الإدارة. لا يتم عرض أي كلمات مرور هنا.</p>
+              <p className="muted">اضغط على أي كارت لفتح القسم.</p>
             </div>
           </div>
           <div className="settings-stat-grid">
             {cards.map((card) => {
               const Icon = card.icon;
               return (
-                <div className="settings-stat" key={card.label}>
+                <button type="button" className="settings-stat settings-stat-link settings-flat" key={card.label} onClick={() => requestSection(card.to)}>
                   <span className={`settings-stat-icon ${card.tone}`}>
                     <Icon size={20} />
                   </span>
-                  <div>
+                  <span className="settings-stat-copy">
                     <strong>{card.value}</strong>
                     <span className="muted">{card.label}</span>
-                  </div>
-                </div>
+                    {card.hint ? <span className="settings-hint">{card.hint}</span> : null}
+                  </span>
+                </button>
               );
             })}
           </div>
         </section>
-        <section className="settings-card">
-          <div className="settings-card-head">
+        {mustChange.length > 0 ? (
+          <section className="settings-card settings-attention">
+            <CircleAlert size={20} />
             <div>
-              <h2>حالة الأمان</h2>
-              <p className="muted">ملخص سريع لوضع حماية الحسابات والإدارة.</p>
+              <strong>{mustChange.length} حساب لازم يغير كلمة المرور عند أول دخول</strong>
+              <p className="muted">{mustChange.map((user) => user.fullName || user.username).join("، ")}</p>
             </div>
-          </div>
-          <SecuritySummary users={users} username={username} />
-        </section>
+          </section>
+        ) : null}
       </>
     );
   };
@@ -1937,20 +1942,24 @@ export default function SettingsPage({ username, role, isMaster, useRemoteSettin
 
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="أقسام الإعدادات">
-          {visibleSections.map((item) => {
-            const Icon = item.icon;
-            const count = sectionMatchCount(item.id);
+          {SECTION_GROUPS.map((group) => {
+            const items = visibleSections.filter((item) => group.ids.includes(item.id));
+            if (items.length === 0) return null;
             return (
-              <button type="button" key={item.id} className={`settings-nav-item${item.id === section ? " active" : ""}`} onClick={() => requestSection(item.id)}>
-                <span className="settings-nav-icon">
-                  <Icon size={20} />
-                </span>
-                <span className="settings-nav-copy">
-                  <strong>{item.label}</strong>
-                  <span className="muted">{item.description}</span>
-                </span>
-                {count >= 0 ? <span className="badge badge-gray">{count}</span> : null}
-              </button>
+              <div className="settings-nav-group" key={group.label || "main"}>
+                {group.label ? <span className="settings-nav-heading">{group.label}</span> : null}
+                {items.map((item) => {
+                  const Icon = item.icon;
+                  const count = sectionMatchCount(item.id);
+                  return (
+                    <button type="button" key={item.id} title={item.description} aria-current={item.id === section ? "page" : undefined} className={`settings-nav-item settings-flat${item.id === section ? " active" : ""}`} onClick={() => requestSection(item.id)}>
+                      <Icon size={18} />
+                      <span className="settings-nav-copy">{item.label}</span>
+                      {count >= 0 ? <span className="badge badge-gray">{count}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>
@@ -2155,7 +2164,7 @@ function SecuritySummary({ users, username }: { users: SettingsUser[]; username:
     },
     { label: "مستخدمون بصلاحيات مخصصة", value: withOverrides, danger: false, hint: "" },
     { label: "حسابات عليها تغيير كلمة مرور", value: mustChange, danger: false, hint: "مستخدمون عليهم تغيير كلمة المرور عند أول دخول" },
-    { label: "دورك الحالي", value: roleLabel(users.find((user) => user.username === username)?.role || "-"), danger: false, hint: "" },
+    { label: "دورك الحالي", value: roleLabel(users.find((user) => user.username.toLowerCase() === username.toLowerCase())?.role || "-"), danger: false, hint: "" },
   ];
   return (
     <div className="settings-stat-grid">
