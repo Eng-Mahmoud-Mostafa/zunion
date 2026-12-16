@@ -18,7 +18,7 @@ const permissions = [
 ];
 const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import FinancialWorkspaces from './src/components/FinancialWorkspaces';import {FinancePageModern} from './src/App';import CustomerLedgerPage from './src/components/CustomerLedgerPage';import './src/styles.css';
 const session={role:'Master',username:'test',email:'test@isolated.invalid',fullName:'Local review',permissions:${JSON.stringify(permissions)}};
-createRoot(document.getElementById('root')).render(<FinancialWorkspaces renderTransactions={(period,permissions)=><FinancePageModern session={{...session,permissions}} period={period} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>} renderCustomer={(period,permissions)=><CustomerLedgerPage workspacePeriod={period} permissions={permissions} customers={[{id:'11111111-1111-4111-8111-111111111111',client_name:'عميل اختبار محلي',client_code:'C-1',source_person:'طرف محلي'}]} parties={['طرف محلي']} session={session} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>);`;
+createRoot(document.getElementById('root')).render(<FinancialWorkspaces renderTransactions={(period,permissions)=><FinancePageModern session={{...session,permissions}} period={period} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>} onOrderClick={id=>{window.lastOpenedOrder=id;}}/>);`;
 const bundle = await build({
   stdin: { contents: entry, resolveDir: process.cwd(), loader: "tsx" },
   bundle: true,

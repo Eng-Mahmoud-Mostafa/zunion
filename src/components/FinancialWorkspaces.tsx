@@ -1,4 +1,5 @@
 import SupplierLedgerPage from "./SupplierLedgerPage";
+import WorkerLedgerPage from "./WorkerLedgerPage";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronLeft, Lock, Plus } from "lucide-react";
 import { DraggableDialog } from "./DraggableDialog";
@@ -42,13 +43,13 @@ type Workspace = {
 };
 type Props = {
   renderTransactions: (period: string, permissions: string[]) => ReactNode;
-  renderCustomer: (period: string, permissions: string[]) => ReactNode;
+  isMaster?: boolean;
   onOrderClick?: (id: string) => void;
 };
 
 export default function FinancialWorkspaces({
   renderTransactions,
-  renderCustomer,
+  isMaster = false,
   onOrderClick,
 }: Props) {
   const [status, setStatus] = useState<Status | null>(null),
@@ -430,7 +431,7 @@ export default function FinancialWorkspaces({
               role="tablist"
               aria-label="الحسابات المالية"
             >
-              {["الحركات المالية", "حساب يومية العميل", "يومية المورد"].map(
+              {["الحركات المالية", "حساب يومية العامل", "يومية المورد"].map(
                 (name, i) => (
                   <button
                     key={name}
@@ -460,10 +461,10 @@ export default function FinancialWorkspaces({
                 {renderTransactions(w.period, status?.permissions ?? [])}
               </div>
               <div hidden={w.tab !== 1} role="tabpanel">
-                {status?.permissions?.includes("customers.view") ? (
-                  renderCustomer(w.period, status.permissions)
+                {status?.permissions?.includes("salaries.view") ? (
+                  <WorkerLedgerPage period={w.period} permissions={status.permissions} isMaster={isMaster} />
                 ) : (
-                  <p className="notice">ليس لديك صلاحية عرض حسابات العملاء</p>
+                  <p className="notice">ليس لديك صلاحية عرض حسابات العمال</p>
                 )}
               </div>
               <div hidden={w.tab !== 2} role="tabpanel">

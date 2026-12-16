@@ -3600,6 +3600,112 @@ app.get("/api/finance/suppliers/:supplierId/ledger", requireFinanceSession, asyn
  }catch {res.status(503).json({code:"SUPPLIER_SOURCE_UNAVAILABLE",message:"تعذر تحميل حركات المورد من السجلات الحالية"});}
 });
 
+// حساب يومية العامل. /api/finance already requires dailyAccounts.view and an unlocked maintenance password.
+const workerEntryBody = z.object({
+  date: z.string().refine(value => isAccountDate(value) && Number(value.slice(0,4)) >= 2000 && Number(value.slice(0,4)) <= 2100),
+  kind: z.enum(["wage", "payment", "deduction"]),
+  amount: z.coerce.number().positive().max(10_000_000).refine(n => Number(n.toFixed(2)) === n),
+  notes: z.string().trim().max(500).default(""),
+  payment_method: z.string().trim().max(100).default(""),
+  client_key: z.string().uuid(),
+});
+const WORKER_BALANCE_SQL = "coalesce(sum(case when kind='wage' then amount else -amount end),0)::text";
+
+app.get("/api/finance/workers", requireFinanceSession, requireSalaries, async (_req, res) => {
+  const { rows } = await query(
+    `select w.id, w.name, w.department, w.active from workers w
+     where w.active or exists (select 1 from worker_account_entries e where e.worker_id = w.id)
+     order by w.name`,
+  );
+  res.json({ workers: rows });
+});
+
+app.get("/api/finance/workers/:workerId/ledger", requireFinanceSession, requireSalaries, async (req, res) => {
+  const id = z.string().uuid().safeParse(param(req.params.workerId));
+  if (!id.success) return res.status(400).json({ message: "معرّف العامل غير صالح" });
+  const { from, to } = financeRange(req.query.from, req.query.to);
+  const worker = (await query("select id, name from workers where id=$1", [id.data])).rows[0];
+  if (!worker) return res.status(404).json({ message: "العامل غير موجود" });
+  const [entries, before] = await Promise.all([
+    query(
+      `select id, to_char(entry_date,'YYYY-MM-DD') as date, kind, amount::text, notes, payment_method, created_by
+       from worker_account_entries where worker_id=$1 and entry_date >= $2::date and entry_date < $3::date
+       order by entry_date, created_at, id`,
+      [id.data, from, to],
+    ),
+    query<{ balance: string }>(`select ${WORKER_BALANCE_SQL} as balance from worker_account_entries where worker_id=$1 and entry_date < $2::date`, [id.data, from]),
+  ]);
+  const sum = (kind: string) => decimalSum(entries.rows.filter(row => row.kind === kind).map(row => row.amount));
+  const opening = decimalSum([before.rows[0]?.balance ?? "0"]);
+  const wages = sum("wage"), payments = sum("payment"), deductions = sum("deduction");
+  const negative = (value: string) => value.startsWith("-") ? value.slice(1) : `-${value}`;
+  res.json({
+    worker, entries: entries.rows,
+    opening: Number(opening), wages: Number(wages), payments: Number(payments), deductions: Number(deductions),
+    balance: Number(decimalSum([opening, wages, negative(payments), negative(deductions)])),
+  });
+});
+
+app.post("/api/finance/workers/:workerId/entries", requireFinanceSession, requireSalaries, async (req, res) => {
+  const session = loadAppSessionCookie(req)!;
+  if (!appSessionHasPermission(session, "expenses.create")) return res.status(403).json({ message: "ليس لديك صلاحية الإضافة" });
+  const id = z.string().uuid().safeParse(param(req.params.workerId));
+  const parsed = workerEntryBody.safeParse(req.body);
+  if (!id.success || !parsed.success) return res.status(400).json({ message: "بيانات الحركة غير صحيحة" });
+  const { date, kind, amount, notes, payment_method, client_key } = parsed.data;
+  const entry = await tx(async client => {
+    const run = (sql: string, params: unknown[] = []) => client.query(sql, params);
+    await lockFinancialPosting(run);
+    const worker = await client.query("select id from workers where id=$1", [id.data]);
+    if (!worker.rows.length) throw Object.assign(new Error("العامل غير موجود"), { status: 404 });
+    // A retried save finds the first one by its key instead of posting twice.
+    const columns = "id, worker_id, to_char(entry_date,'YYYY-MM-DD') as date, kind, amount::text";
+    const existing = await client.query(`select ${columns} from worker_account_entries where client_key=$1`, [client_key]);
+    if (existing.rows[0]) {
+      const row = existing.rows[0];
+      if (row.worker_id !== id.data || row.date !== date || row.kind !== kind || Number(row.amount) !== amount)
+        throw Object.assign(new Error("مفتاح الحفظ مستخدم لحركة مختلفة"), { status: 409 });
+      return row;
+    }
+    await assertFinancialDateOpen(run, date);
+    return (await client.query(
+      `insert into worker_account_entries(worker_id,entry_date,kind,amount,notes,payment_method,client_key,created_by)
+       values($1,$2,$3,$4,$5,$6,$7,$8) returning ${columns}`,
+      [id.data, date, kind, amount.toFixed(2), notes, kind === "payment" ? payment_method : "", client_key, session.fullName || session.username || session.email || ""],
+    )).rows[0];
+  }).catch((error: { status?: number; message: string }) => {
+    if (!error.status) throw error;
+    res.status(error.status).json({ message: error.message });
+    return null;
+  });
+  if (!entry) return;
+  invalidateFinancialReads();
+  res.status(201).json({ entry });
+});
+
+app.delete("/api/finance/workers/entries/:entryId", requireFinanceSession, requireSalaries, requireAuth, requireRole("Master"), async (req, res) => {
+  const id = z.string().uuid().safeParse(param(req.params.entryId));
+  if (!id.success) return res.status(400).json({ message: "معرّف الحركة غير صالح" });
+  try {
+    const removed = await tx(async client => {
+      const run = (sql: string, params: unknown[] = []) => client.query(sql, params);
+      await lockFinancialPosting(run);
+      const found = await client.query("select *, to_char(entry_date,'YYYY-MM-DD') as day from worker_account_entries where id=$1 for update", [id.data]);
+      if (!found.rows[0]) return null;
+      await assertFinancialDateOpen(run, found.rows[0].day);
+      await client.query("delete from worker_account_entries where id=$1", [id.data]);
+      return found.rows[0];
+    });
+    if (!removed) return res.status(404).json({ message: "الحركة غير موجودة" });
+    invalidateFinancialReads();
+    await audit(req.user!, "WORKER_ENTRY_DELETED", "worker_account_entries", id.data, removed);
+    res.json({ ok: true });
+  } catch (error) {
+    if ((error as { status?: number }).status === 409) return res.status(409).json({ message: (error as Error).message });
+    throw error;
+  }
+});
+
 app.get("/api/finance/years", requireFinanceSession, async (_req,res) => {
  try { res.json({years:await availableYears(supabaseRest)}); }
  catch {res.status(503).json({message:"تعذر تحميل السنوات المحاسبية"});}

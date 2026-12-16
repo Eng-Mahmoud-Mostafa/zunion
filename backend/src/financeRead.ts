@@ -84,7 +84,21 @@ export async function financialRows(
  order by t.txn_date,t.id`,
         [from, to],
       );
-  return [...original.map(row=>({...row,order_id:row.backend_order_id??row.order_id})), ...payments];
+  // Money paid to workers (حساب يومية العامل) is an expense of the same period.
+  const { rows: wages } = supplierId
+    ? { rows: [] }
+    : await sqlRunner(
+        `select 'worker-payment:'||e.id::text as id,'expense' as transaction_type,
+ to_char(e.entry_date,'YYYY-MM-DD') as date,
+ 'دفعة للعامل '||w.name||case when e.notes<>'' then ' — '||e.notes else '' end as description,
+ e.amount::text as amount,'أجور عمال' as expense_type,''::text as account_destination,e.payment_method,
+ e.created_at
+ from worker_account_entries e join workers w on w.id=e.worker_id
+ where e.kind='payment' and e.entry_date >= $1::date and e.entry_date < $2::date
+ order by e.entry_date,e.id`,
+        [from, to],
+      );
+  return [...original.map(row=>({...row,order_id:row.backend_order_id??row.order_id})), ...payments, ...wages];
 }
 
 const negate = (value: unknown) =>

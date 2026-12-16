@@ -10520,7 +10520,7 @@ function ZunionApp() {
       case "customerAccounts":
         return <CustomerAccountsPage orders={orders} customers={customers} session={session} onOrderClick={onOrderNumberClick} />;
       case "finance":
-        return <FinancialWorkspaces onOrderClick={onOrderNumberClick} renderTransactions={(period,permissions)=><FinancePageModern period={period} onOrderClick={onOrderNumberClick} session={{...session,permissions:permissions as PermissionKey[]}} />} renderCustomer={(period,permissions)=><CustomerLedgerPage workspacePeriod={period} permissions={permissions} customers={customers} parties={parties.filter(item=>item.active).map(item=>item.name)} session={session} onOrderClick={onOrderNumberClick} />} />;
+        return <FinancialWorkspaces onOrderClick={onOrderNumberClick} renderTransactions={(period,permissions)=><FinancePageModern period={period} onOrderClick={onOrderNumberClick} session={{...session,permissions:permissions as PermissionKey[]}} />} isMaster={session.role === "Master"} />;
       case "reports":
         return <ReportsPage session={session} />;
       case "import":

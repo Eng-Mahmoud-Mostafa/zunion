@@ -12,6 +12,7 @@ import { query, tx, databaseAvailable } from "./db.js";
 import { schemaSql } from "./schema.js";
 import { PERIOD_DDL } from "./periodStore.js";
 import { FINANCIAL_PERIOD_DDL } from './financialPeriods.js';
+import { WORKER_ACCOUNT_DDL } from './workerAccounts.js';
 
 /**
  * Every `orders` column the backend reads or writes. Applied as `add column
@@ -608,6 +609,7 @@ export async function ensureSchema(log: (msg: string) => void = console.log) {
     });
     await query(MAINTENANCE_DDL);
     await query(FINANCIAL_PERIOD_DDL);
+    await guarded(() => query(WORKER_ACCOUNT_DDL), log, "worker accounts");
     await query(PRODUCTION_DDL);
     await query(MACHINE_SLOT_DDL);
     await guarded(() => query(PURCHASES_DDL), log, "purchase requests");
