@@ -2357,7 +2357,6 @@ textarea::placeholder {
 .odv-preview-stage { flex: 1; min-height: 0; overflow: auto; display: flex; background: #f3f4f6; }
 .odv-preview-stage img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; margin: auto; }
 .odv-preview-window.maximized .odv-preview-stage img { max-width: none; max-height: none; }
-.odv-preview-bar { position: fixed; z-index: 10000; bottom: 12px; right: 12px; max-width: min(320px, calc(100vw - 24px)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 10px 16px; border: 0; border-radius: 8px; background: #08243d; color: #fff; font: inherit; font-weight: 800; cursor: pointer; box-shadow: 0 4px 18px rgba(0, 0, 0, .25); }
 .draft-autosave-error { position: fixed; z-index: 9000; bottom: 16px; left: 16px; right: 16px; width: max-content; max-width: calc(100vw - 32px); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border: 1px solid #fca5a5; border-radius: 8px; background: #fff1f2; color: #991b1b; box-shadow: 0 4px 20px rgba(0,0,0,.15); }
 .odv-empty { text-align: center; padding: 20px; margin: 0; }
 
@@ -9909,7 +9908,6 @@ input[type="number"] {
 .dd-resize-ne, .dd-resize-nw, .dd-resize-se, .dd-resize-sw { width: 18px; height: 18px; }
 .dd-resize-ne { top: 0; right: 0; cursor: nesw-resize; } .dd-resize-sw { bottom: 0; left: 0; cursor: nesw-resize; }
 .dd-resize-nw { top: 0; left: 0; cursor: nwse-resize; } .dd-resize-se { bottom: 0; right: 0; cursor: nwse-resize; }
-.dd-minimized-bar { position: fixed; bottom: 12px; inset-inline-start: 12px; z-index: 89000; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: none; border-radius: 8px; background: #ED1525; color: #fff; font: inherit; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,.25); cursor: pointer; }
 
 .gs-panel { z-index: 90000 !important; }
 
@@ -10749,9 +10747,6 @@ a.cl-pill.red:hover { background: #b80f19; }
 .popup-window-host[data-window-mode="minimized"] { display: none !important; }
 .popup-overlay-minimized { display: none !important; }
 .popup-window-host[data-window-mode="maximized"] { position: fixed !important; inset: 8px !important; width: calc(100vw - 16px) !important; height: calc(100dvh - 16px) !important; max-width: none !important; max-height: none !important; transform: none !important; margin: 0 !important; overflow: auto !important; border-radius: 8px; z-index: 100001 !important; }
-.popup-minimized-bar { position: fixed; bottom: 12px; left: 12px; z-index: 100010; display: flex; direction: rtl; background: #d5ecef; color: #162b36; box-shadow: 0 4px 18px #0003; border: 1px solid #abc5cb; }
-.popup-minimized-bar button { border: 0; background: transparent; color: inherit; padding: 8px 12px; cursor: pointer; font: inherit; }
-.popup-minimized-bar button:hover { background: #bedde2; }
 
 .stitch-count { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: #08243d; }
 .stitch-count output { font-weight: 700; }
@@ -10901,3 +10896,11 @@ a.cl-pill.red:hover { background: #b80f19; }
 .fp-month:not(#_) svg, .fp-month:not(#_) svg * { stroke: currentColor !important; }
 .ws-toast-error { background: #dc2626; }
 #app-toast { z-index: 100020; }
+/* Minimized windows: a taskbar at the bottom left. :not(#_) outranks the app-wide red button rule. */
+#window-dock { position: fixed; left: 12px; bottom: 12px; z-index: 100010; display: flex; flex-wrap: wrap-reverse; gap: 8px; direction: ltr; max-width: calc(100vw / var(--ui-scale, 1) - 24px); }
+.popup-minimized-bar { display: flex; align-items: stretch; direction: rtl; overflow: hidden; max-width: 440px; border: 1px solid #cbd5e1; border-top: 3px solid #d90416; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgba(15, 23, 42, .22); }
+.popup-minimized-bar button:not(#_) { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 40px; padding: 0 12px; border: 0 !important; border-radius: 0; background: #fff !important; color: #111827 !important; font: inherit; font-weight: 700; cursor: pointer; }
+.popup-minimized-bar button:not(#_):hover { background: #f1f5f9 !important; }
+.popup-minimized-bar button:not(#_) svg { flex: none; color: #111827 !important; stroke: currentColor !important; }
+.popup-minimized-bar .chip-restore:not(#_) span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #111827 !important; }
+.popup-minimized-bar .chip-close:not(#_) { border-inline-start: 1px solid #e2e8f0 !important; padding: 0 10px; }

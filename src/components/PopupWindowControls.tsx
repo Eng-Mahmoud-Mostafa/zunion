@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
-import { createPortal } from "react-dom";
+import { MinimizedChip } from "./MinimizedChip";
 import { Minus, Square, Copy, X } from "lucide-react";
 
 /** Window chrome for legacy dialogs; their form and close handlers stay mounted. */
 export function PopupWindowControls({ onClose }: { onClose: MouseEventHandler<HTMLButtonElement> }) {
   const ref = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<"normal" | "maximized" | "minimized">("normal");
   const previous = useRef<"normal" | "maximized">("normal");
   const [title, setTitle] = useState("نافذة");
@@ -28,8 +29,8 @@ export function PopupWindowControls({ onClose }: { onClose: MouseEventHandler<HT
     <div ref={ref} className="popup-window-controls dd-controls" data-no-drag onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
       <button type="button" className="dd-ctrl" aria-label="تصغير" title="تصغير" onClick={() => { previous.current = mode === "maximized" ? "maximized" : "normal"; setMode("minimized"); }}><Minus size={16} /></button>
       <button type="button" className="dd-ctrl" aria-label={mode === "maximized" ? "استعادة الحجم" : "تكبير"} title={mode === "maximized" ? "استعادة الحجم" : "تكبير"} onClick={() => setMode(mode === "maximized" ? "normal" : "maximized")}>{mode === "maximized" ? <Copy size={15} /> : <Square size={15} />}</button>
-      <button type="button" className="dd-ctrl dd-ctrl-close" aria-label="إغلاق" title="إغلاق" onClick={onClose}><X size={16} /></button>
+      <button type="button" className="dd-ctrl dd-ctrl-close" aria-label="إغلاق" title="إغلاق" ref={close} onClick={onClose}><X size={16} /></button>
     </div>
-    {mode === "minimized" && createPortal(<div className="popup-minimized-bar" onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}><button type="button" onClick={restore} aria-label={`استعادة ${title}`}>{title}</button><button type="button" onClick={onClose} aria-label="إغلاق"><X size={16} /></button></div>, document.body)}
+    {mode === "minimized" && <MinimizedChip title={title} onRestore={restore} onClose={() => close.current?.click()} />}
   </>;
 }

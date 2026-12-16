@@ -407,7 +407,7 @@ export default function FinancialWorkspaces({
           </form>
         </DraggableDialog>
       )}
-      {windows.map((w, index) => {
+      {windows.map((w) => {
         const title = `المصروفات والإيرادات — ${months[Number(w.period.slice(5)) - 1]} ${w.period.slice(0, 4)}`;
         return (
           <DraggableDialog
@@ -417,7 +417,6 @@ export default function FinancialWorkspaces({
             dialogClassName="finance-month-window"
             headClassName="finance-window-head"
             windowControls
-            minimizedOffset={index}
             minimizedLabel={title}
             defaultSize={{ w: 1100, h: 750 }}
             frontSignal={w.front}

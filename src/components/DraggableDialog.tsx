@@ -1,4 +1,5 @@
 import { PopupWindowControls } from "./PopupWindowControls";
+import { MinimizedChip } from "./MinimizedChip";
 import {
   createContext,
   useCallback,
@@ -12,7 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Expand, Maximize2, Minus, Square, X } from "lucide-react";
+import { Copy, Expand, Minus, Square, X } from "lucide-react";
 import { uiScale } from "../utils/uiScale";
 
 // The window measured in the page's own pixels, which the scale makes larger.
@@ -83,7 +84,6 @@ export type DraggableDialogProps = {
   windowControls?: boolean;
   /** Label of the compact bar shown while the window is minimized. */
   minimizedLabel?: string;
-  minimizedOffset?: number;
   /** Initial size for windows with controls (clamped to the viewport). */
   defaultSize?: Size;
   /** The area تكبير fills; defaults to the viewport. */
@@ -115,7 +115,6 @@ export function DraggableDialog({
   onSave,
   windowControls = true,
   minimizedLabel,
-  minimizedOffset = 0,
   defaultSize,
   maximizeBounds,
   frontSignal,
@@ -493,12 +492,8 @@ export function DraggableDialog({
       <>
         {createPortal(dialog, portalTarget)}
         {mode !== "fullscreen" && unsavedPrompt ? createPortal(unsavedPrompt, portalTarget) : null}
-        {!suspended && mode === "minimized" && createPortal(
-          <button type="button" className="dd-minimized-bar" style={{bottom:12 + minimizedOffset*42}} title={`استعادة ${minimizedLabel || ariaLabel || ""}`.trim()} onClick={restoreFromMinimized}>
-            <Maximize2 size={14} />
-            <span>{minimizedLabel || ariaLabel}</span>
-          </button>,
-          portalTarget,
+        {!suspended && mode === "minimized" && (
+          <MinimizedChip title={minimizedLabel || ariaLabel || "نافذة"} onRestore={restoreFromMinimized} onClose={requestClose} closeDisabled={closeDisabled} />
         )}
       </>
     );
@@ -523,7 +518,7 @@ export function DraggableDialog({
   return (
     <>
       {portal ? createPortal(overlay, document.body) : overlay}
-      {mode === "minimized" && createPortal(<button type="button" className="dd-minimized-bar" onClick={restoreFromMinimized}><Maximize2 size={14} /><span>{minimizedLabel || ariaLabel || "نافذة"}</span></button>, document.body)}
+      {mode === "minimized" && <MinimizedChip title={minimizedLabel || ariaLabel || "نافذة"} onRestore={restoreFromMinimized} onClose={requestClose} closeDisabled={closeDisabled} />}
       {unsavedPrompt ? createPortal(unsavedPrompt, document.body) : null}
     </>
   );

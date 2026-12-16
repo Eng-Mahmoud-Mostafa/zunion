@@ -9,6 +9,7 @@ import FinanceCatalogAdd, {type FinancialIdentity} from './components/FinanceCat
 import FinancialOrderPicker,{type FinancialOrderOption} from './components/FinancialOrderPicker';
 import FinancialWorkspaces from "./components/FinancialWorkspaces";
 import { showToast } from "./utils/successToast";
+import { MinimizedChip } from "./components/MinimizedChip";
 import { creatorName as orderCreatedBy } from "./lib/creatorName";
 import { logoutKey, clearAuthCaches } from "./lib/authLifecycle";
 import { publishProductionChange, subscribeProductionChanges } from "./lib/productionSync";
@@ -2939,7 +2940,7 @@ function OrderDetailsReadView({ order, canEdit, onEdit, onPrint, onViewImage }: 
       </div>
       {workPreview && createPortal(
         previewSize === "minimized" ? (
-          <button type="button" className="odv-preview-bar" onClick={() => setPreviewSize("normal")} aria-label="فتح معاينة أمر الشغل">أمر الشغل · {workPreview.title}</button>
+          <MinimizedChip title={`أمر الشغل · ${workPreview.title}`} onRestore={() => setPreviewSize("normal")} onClose={() => setWorkPreview(null)} />
         ) : (
           <div className="odv-preview-layer">
             <div className={`odv-preview-window${previewSize === "maximized" ? " maximized" : ""}`} role="dialog" aria-label={`معاينة ${workPreview.title}`} aria-modal="false">
