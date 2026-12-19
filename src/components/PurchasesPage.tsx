@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatMoney, formatNumber } from "../utils/formatters";
-import { StatCard } from "../app/shared";
+import { ImageInputWithClipboard, StatCard, readClipboardImageFile } from "../app/shared";
 
 type Wallet = { given: number; spent: number; remaining: number };
 type WalletExpense = { id: string; details: string; quantity: number; unitPrice: number; amount: number; byName: string; createdAt: string };
@@ -53,31 +53,6 @@ const STATUS: Record<Status, { label: string; badge: string }> = {
 const when = (value: string | null) => (value ? new Date(value).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }) : "");
 
 
-/** A box that takes a picture by paste (Ctrl+V) — or drop — instead of a file chooser. */
-function PasteImage({ value, busy, onFile, label }: { value: string; busy: boolean; onFile: (file: File) => void; label: string }) {
-  function paste(event: React.ClipboardEvent<HTMLDivElement>) {
-    const item = Array.from(event.clipboardData.items).find((entry) => entry.type.startsWith("image/"));
-    const file = item?.getAsFile();
-    if (!file) return;
-    event.preventDefault();
-    onFile(file);
-  }
-  return (
-    <div
-      className="paste-image"
-      tabIndex={0}
-      role="textbox"
-      aria-label={label}
-      onPaste={paste}
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => { const file = event.dataTransfer.files?.[0]; if (file) { event.preventDefault(); onFile(file); } }}
-      style={{ border: "1px dashed var(--border, #bbb)", borderRadius: 8, padding: "6px 8px", minHeight: 36, cursor: "text", fontSize: 12, textAlign: "center" }}
-    >
-      {busy ? "جارٍ رفع الصورة…" : value ? <img className="products-thumb" src={value} alt="" /> : "اضغط هنا ثم الصق الصورة (Ctrl+V)"}
-    </div>
-  );
-}
-
 /** قسم المشتريات كروت: طلب → موافقة/رفض → قيد التنفيذ → تم الشراء → استلمت (يدخل المخزن). */
 export default function PurchasesPage({ canCreate, canFulfill, request }: Props) {
   const [rows, setRows] = useState<PurchaseRequest[]>([]);
@@ -89,6 +64,9 @@ export default function PurchasesPage({ canCreate, canFulfill, request }: Props)
   const [notes, setNotes] = useState("");
   const [place, setPlace] = useState("");
   const [image, setImage] = useState("");
+  // Which picture box is waiting for a paste ("request" or "row:<id>") and the last message for each.
+  const [activeImage, setActiveImage] = useState<string | null>(null);
+  const [imageNotes, setImageNotes] = useState<Record<string, string>>({});
   const [wallet, setWallet] = useState<Wallet>({ given: 0, spent: 0, remaining: 0 });
   const [expenses, setExpenses] = useState<WalletExpense[]>([]);
   const [canTopup, setCanTopup] = useState(false);
@@ -147,12 +125,42 @@ export default function PurchasesPage({ canCreate, canFulfill, request }: Props)
     } finally { setBusy(false); }
   }
 
+  /** Puts a picture into the box it was pasted/dropped on. */
+  async function fillImage(field: string, file: File | undefined) {
+    const url = await upload(file);
+    if (!url) return;
+    if (field === "request") setImage(url); else setDraft(field.slice(4), "image", url);
+    setImageNotes((current) => ({ ...current, [field]: "تم لصق الصورة بحمد الله" }));
+  }
+  async function pasteButton(field: string) {
+    try { await fillImage(field, await readClipboardImageFile()); }
+    catch (err) { setImageNotes((current) => ({ ...current, [field]: err instanceof Error ? err.message : "تعذر لصق الصورة" })); }
+  }
+  function clearImage(field: string) {
+    if (field === "request") setImage(""); else setDraft(field.slice(4), "image", "");
+    setImageNotes((current) => ({ ...current, [field]: "" }));
+  }
+  // Ctrl+V anywhere goes to the box that was clicked last.
+  useEffect(() => {
+    if (!activeImage) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const file = Array.from(event.clipboardData?.items ?? []).find((entry) => entry.type.startsWith("image/"))?.getAsFile();
+      if (!file) return;
+      event.preventDefault();
+      void fillImage(activeImage, file);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  });
+
   async function create(event: React.FormEvent) {
     event.preventDefault();
     // Typing a product's exact name ties the request to it.
     const productId = products.find((product) => product.name.trim() === item.trim())?.id ?? null;
     if (await send("/api/purchases", "POST", { quantity: Number(quantity), item, notes, suggestedPlace: place, imageUrl: image, productId }, "تعذر إرسال الطلب")) {
-      setQuantity(""); setItem(""); setNotes(""); setPlace(""); setImage("");
+      setQuantity(""); setItem(""); setNotes(""); setPlace(""); setImage(""); setImageNotes({});
     }
   }
 
@@ -227,7 +235,7 @@ export default function PurchasesPage({ canCreate, canFulfill, request }: Props)
               <label>النوع / الوصف<input list="purchase-products" value={item} onChange={(e) => setItem(e.target.value)} placeholder="مثال: تيشيرت بولو أحمر" maxLength={300} required /></label>
               <label>مكان الشراء المقترح<input value={place} onChange={(e) => setPlace(e.target.value)} maxLength={300} /></label>
               <label>ملاحظات<input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} /></label>
-              <label>إضافة صورة<PasteImage label="صورة الطلب" value={image} busy={busy} onFile={async (file) => { const url = await upload(file); if (url) setImage(url); }} />{image && <button type="button" className="ghost-btn compact" onClick={() => setImage("")}>إزالة الصورة</button>}</label>
+              <ImageInputWithClipboard pasteOnly large label="إضافة صورة" value={image} status={imageNotes.request} active={activeImage === "request"} onActivate={() => setActiveImage("request")} onPaste={() => void pasteButton("request")} onRemove={() => clearImage("request")} onDropFile={(file) => void fillImage("request", file)} />
             </div>
             <datalist id="purchase-products">{products.map((product) => <option key={product.id} value={product.name} />)}</datalist>
             <div className="nf-actionbar">
@@ -273,7 +281,7 @@ export default function PurchasesPage({ canCreate, canFulfill, request }: Props)
                     <td>{details || "—"}{row.decisionNote && <><br /><small className="muted">سبب الرفض: {row.decisionNote}</small></>}</td>
                     <td>
                       {picture ? <a href={picture} target="_blank" rel="noreferrer"><img className="products-thumb" src={picture} alt={row.item} /></a> : "—"}
-                      {buying && <PasteImage label="صورة الشراء" value={draft(row.id, "image")} busy={busy} onFile={async (file) => { const url = await upload(file); if (url) setDraft(row.id, "image", url); }} />}
+                      {buying && <ImageInputWithClipboard pasteOnly label="صورة الشراء" value={draft(row.id, "image")} status={imageNotes[`row:${row.id}`]} active={activeImage === `row:${row.id}`} onActivate={() => setActiveImage(`row:${row.id}`)} onPaste={() => void pasteButton(`row:${row.id}`)} onRemove={() => clearImage(`row:${row.id}`)} onDropFile={(file) => void fillImage(`row:${row.id}`, file)} />}
                     </td>
                     <td>{buying ? <input type="number" min="0" step="any" inputMode="decimal" aria-label="العدد" value={boughtQty} onChange={(e) => setDraft(row.id, "bought", e.target.value)} /> : formatNumber(row.boughtQuantity ?? row.quantity)}</td>
                     <td>{buying ? <input type="number" min="0" step="any" inputMode="decimal" aria-label="سعر القطعة" placeholder="السعر" value={price} onChange={(e) => setDraft(row.id, "price", e.target.value)} /> : row.unitPrice == null ? "—" : formatMoney(row.unitPrice)}</td>
