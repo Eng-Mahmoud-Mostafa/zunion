@@ -1250,6 +1250,59 @@ export function OrderForm({ initial, startAsDraft = false, customers = [], produ
           <button type="button" className="order-form-search-btn" onClick={() => setSearchOpen(true)}><Search size={20} /><span className="order-form-search-label">بحث</span></button>
         </div>
       )}
+      {/* Buttons first, so they are at hand without scrolling the whole form. */}
+      <div className="nf-save-error">
+        {closeSaveMode === "draft" && saveError ? (
+          <div className="draft-autosave-error" role="alert">
+            <span>{saveError}</span>
+            <button type="button" className="ghost-btn compact" onClick={() => { if (onRetryDraftNavigation) onRetryDraftNavigation(); else void saveExistingDraft(); }}>إعادة المحاولة</button>
+          </div>
+        ) : <ErrorText message={saveError} />}
+      </div>
+
+      <div className="nf-draft-notice">
+        {draftNotice && <small className="field-success">{draftNotice}</small>}
+      </div>
+
+
+      {isEdit && (
+        <div className="nf-actionbar nf-actionbar-edit">
+          {editing ? (
+            <>
+              <button type="button" className="primary-btn nf-btn nf-btn-save-edits" onClick={() => void saveEdits()} disabled={saving}><Save size={16} /> {saving ? "جارٍ الحفظ..." : "حفظ التعديلات"}</button>
+              <button type="button" className="ghost-btn nf-btn nf-btn-cancel" onClick={cancelEditing} disabled={saving}><X size={16} /> إلغاء</button>
+            </>
+          ) : (
+            <>
+              {canEdit && !readOnlyProp && <button type="button" className="primary-btn nf-btn nf-btn-edit" onClick={startEditing}><Pencil size={16} /> تعديل الأوردر</button>}
+              {onPrint && <button type="button" className="primary-btn nf-btn nf-btn-print" onClick={() => onPrint(computed)}><Printer size={16} /> طباعة</button>}
+            </>
+          )}
+        </div>
+      )}
+
+      {!isEdit && (
+      <div className="nf-actionbar">
+        {readOnly ? (
+          <>
+            <button type="button" className="ghost-btn nf-btn nf-btn-cancel" onClick={onCancel}><X size={16} /> رجوع</button>
+            {onPrint && <button type="button" className="primary-btn nf-btn nf-btn-print" onClick={() => onPrint(computed)}><Printer size={16} /> طباعة</button>}
+          </>
+        ) : onSaveDraft || onSendToProduction ? (
+          <>
+            {onSaveDraft && <button type="button" className="primary-btn nf-btn nf-btn-draft" onClick={saveDraftTemp} disabled={saving}><FilePlus size={16} /> حفظ مؤقت</button>}
+            <button type="button" className="primary-btn nf-btn nf-btn-to-op" onClick={handleSendToProduction} disabled={saving}>{readyMade ? <><Archive size={16} /> اتمام الاوردر</> : <><Truck size={16} /> اذهب للتشغيل</>}</button>
+            {onPrint && <button type="button" className="primary-btn nf-btn nf-btn-print" onClick={() => onPrint(computed)}><Printer size={16} /> طباعة</button>}
+          </>
+        ) : (
+          <>
+            <button type="submit" className="primary-btn nf-btn nf-btn-create" disabled={saving || !canSubmit}>{saving ? "جارٍ الحفظ..." : "إرسال أوردر"} <Send size={16} /></button>
+            {onCancel && <button type="button" className="ghost-btn nf-btn nf-btn-cancel" onClick={onCancel}><X size={16} /> إلغاء</button>}
+          </>
+        )}
+      </div>
+      )}
+
       <div className="nf-grid">
         <div className="nf-col nf-col-right">
           <section className="nf-card nf-card-order">
@@ -1459,57 +1512,6 @@ export function OrderForm({ initial, startAsDraft = false, customers = [], produ
         <ErrorText message={errors.operationMethods} />
       </div>
 
-      <div className="nf-save-error">
-        {closeSaveMode === "draft" && saveError ? (
-          <div className="draft-autosave-error" role="alert">
-            <span>{saveError}</span>
-            <button type="button" className="ghost-btn compact" onClick={() => { if (onRetryDraftNavigation) onRetryDraftNavigation(); else void saveExistingDraft(); }}>إعادة المحاولة</button>
-          </div>
-        ) : <ErrorText message={saveError} />}
-      </div>
-
-      <div className="nf-draft-notice">
-        {draftNotice && <small className="field-success">{draftNotice}</small>}
-      </div>
-
-
-      {isEdit && (
-        <div className="nf-actionbar nf-actionbar-edit">
-          {editing ? (
-            <>
-              <button type="button" className="primary-btn nf-btn nf-btn-save-edits" onClick={() => void saveEdits()} disabled={saving}><Save size={16} /> {saving ? "جارٍ الحفظ..." : "حفظ التعديلات"}</button>
-              <button type="button" className="ghost-btn nf-btn nf-btn-cancel" onClick={cancelEditing} disabled={saving}><X size={16} /> إلغاء</button>
-            </>
-          ) : (
-            <>
-              {canEdit && !readOnlyProp && <button type="button" className="primary-btn nf-btn nf-btn-edit" onClick={startEditing}><Pencil size={16} /> تعديل الأوردر</button>}
-              {onPrint && <button type="button" className="primary-btn nf-btn nf-btn-print" onClick={() => onPrint(computed)}><Printer size={16} /> طباعة</button>}
-            </>
-          )}
-        </div>
-      )}
-
-      {!isEdit && (
-      <div className="nf-actionbar">
-        {readOnly ? (
-          <>
-            <button type="button" className="ghost-btn nf-btn nf-btn-cancel" onClick={onCancel}><X size={16} /> رجوع</button>
-            {onPrint && <button type="button" className="primary-btn nf-btn nf-btn-print" onClick={() => onPrint(computed)}><Printer size={16} /> طباعة</button>}
-          </>
-        ) : onSaveDraft || onSendToProduction ? (
-          <>
-            {onSaveDraft && <button type="button" className="primary-btn nf-btn nf-btn-draft" onClick={saveDraftTemp} disabled={saving}><FilePlus size={16} /> حفظ مؤقت</button>}
-            <button type="button" className="primary-btn nf-btn nf-btn-to-op" onClick={handleSendToProduction} disabled={saving}>{readyMade ? <><Archive size={16} /> اتمام الاوردر</> : <><Truck size={16} /> اذهب للتشغيل</>}</button>
-            {onPrint && <button type="button" className="primary-btn nf-btn nf-btn-print" onClick={() => onPrint(computed)}><Printer size={16} /> طباعة</button>}
-          </>
-        ) : (
-          <>
-            <button type="submit" className="primary-btn nf-btn nf-btn-create" disabled={saving || !canSubmit}>{saving ? "جارٍ الحفظ..." : "إرسال أوردر"} <Send size={16} /></button>
-            {onCancel && <button type="button" className="ghost-btn nf-btn nf-btn-cancel" onClick={onCancel}><X size={16} /> إلغاء</button>}
-          </>
-        )}
-      </div>
-      )}
       <div className="form-grid" hidden>
         <Field label="رقم الأوردر" value={form.order_number} onChange={(value) => set("order_number", value)} disabled={readOnly} />
         <PartyField value={form.source_person} onChange={(value) => set("source_person", value)} disabled={readOnly} />
