@@ -96,6 +96,17 @@ try{
  const audit=(await db.query("select action from audit_logs where entity_type='purchase_requests' order by created_at")).rows.map(r=>r.action);
  assert.ok(audit.includes('PURCHASE_REQUEST_CREATED')&&audit.includes('PURCHASE_REQUEST_FULFILLED'),'audited: '+audit);
 
+ // Sheet fields: request number, picture on the request, quantity actually bought + picture of what was bought.
+ assert.equal((await supervisor('POST','/api/purchases',{...body,imageUrl:'http://evil.example/x.png'})).status,400,'only our own photo addresses are accepted');
+ const photo='/api/photos/'+crypto.randomUUID();
+ const withPic=await supervisor('POST','/api/purchases',{...body,imageUrl:photo,suggestedPlace:'سوق العتبة'});
+ assert.equal(withPic.status,201,JSON.stringify(withPic.body));assert.equal(typeof withPic.body.request.requestNo,'number');assert.equal(withPic.body.request.imageUrl,photo);
+ assert.ok(withPic.body.request.requestNo>ids.length,'request numbers count up');
+ await approver('PATCH',`/api/purchases/${withPic.body.request.id}/approve`);
+ const bought=await buyer('PATCH',`/api/purchases/${withPic.body.request.id}/fulfill`,{unitPrice:10,quantity:80,details:'نقص 20',imageUrl:photo});
+ assert.equal(bought.status,200,JSON.stringify(bought.body));assert.equal(bought.body.request.boughtQuantity,80);assert.equal(bought.body.request.totalPrice,800);assert.equal(bought.body.request.fulfillImageUrl,photo);
+ console.log('PASS request number, photos, and the quantity actually bought (total = bought qty × price)');
+
  // The purchasing officer sees no orders, customers or money.
  await db.exec("insert into parties(name,position,active) values('أحمد',1,true)");
  for(const p of ['/api/orders','/api/customers','/api/customer-accounts','/api/account-balances','/api/finance/maintenance','/api/expenses','/api/incomes','/api/dashboard/summary','/api/users','/api/roles','/api/audit'])

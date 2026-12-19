@@ -10941,3 +10941,10 @@ html[data-theme="dark"] .tools-list, html[data-theme="dark"] .tool-window { back
 .ws-table .ws-cell-edit:not(.ws-problem-text) { white-space: nowrap; }
 /* Phones: the drawer is full height; an older rule capped it at 220px and hid the whole menu. */
 @media (max-width: 768px) { .sidebar { max-height: none; } }
+
+
+/* قسم المشتريات: نفس شكل جداول متابعة الأوردرات، مع خلايا تلتف وتسع حقول الإدخال. */
+.purchase-ws-table { min-width: 1500px; table-layout: auto; }
+.purchase-ws-table td { white-space: normal; height: auto; min-width: 90px; }
+.purchase-ws-table input, .purchase-ws-table select { max-width: 150px; }
+.purchase-ws-table .purchase-close { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }

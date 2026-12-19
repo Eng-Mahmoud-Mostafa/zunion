@@ -38,7 +38,7 @@ import { lowStockThreshold, saveLowStockThreshold } from "./extras.js";
 import { financeChanged, privateNotice, notificationsFor, orderChanged, readAllNotifications, readNotification, staffChanged } from "./notifications.js";
 import { findTrackedOrders, searchTerm, trackingPage } from "./tracking.js";
 import { STOCK_REQUEST_SELECT, stockAdjustSchema, stockRejectSchema, stockRequestSchema } from "./stock.js";
-import { PURCHASE_COLUMNS, purchaseCreateSchema, purchaseFulfillSchema, purchaseReceiveSchema, purchaseRejectSchema } from "./purchases.js";
+import { PURCHASE_COLUMNS, WALLET_SUMMARY_SQL, purchaseExpenseSchema, purchaseTopupSchema, purchaseCreateSchema, purchaseFulfillSchema, purchaseReceiveSchema, purchaseRejectSchema } from "./purchases.js";
 import { whatsappNumber } from "./whatsapp.js";
 import { readProductionQueue, saveProductionQueue, completeProductionOrder, AWAITING_FINISHING_SQL } from "./productionCompletion.js";
 
@@ -111,7 +111,7 @@ app.use((req, res, next) => {
   const stock = perms.some((key) => key.startsWith("stock."));
   if (!session || (!purchases && !stock) || DATA_PERMISSIONS.some((key) => perms.includes(key))) return next();
   const under = (prefix: string) => req.path === prefix || req.path.startsWith(`${prefix}/`);
-  if ((purchases && under("/api/purchases")) || (stock && under("/api/stock")) || req.path === "/api/health" || under("/api/auth")) return next();
+  if ((purchases && (under("/api/purchases") || (req.method === "POST" && req.path === "/api/uploads") || (req.method === "GET" && under("/api/photos")))) || (stock && under("/api/stock")) || req.path === "/api/health" || under("/api/auth")) return next();
   if (stock && req.method === "GET" && req.path === "/api/products") return next();
   return res.status(403).json({ message: "غير مصرح لك بتنفيذ هذا الإجراء" });
 });
@@ -716,7 +716,37 @@ app.get("/api/purchases", requireAuth, requireAppPermission("purchases.view"), a
   res.set("Cache-Control", "no-store");
   const { rows } = await query(`select ${PURCHASE_COLUMNS} from purchase_requests
     order by (status in ('pending','approved','done')) desc, requested_at desc limit 500`);
-  res.json({ requests: rows.map((row) => purchaseView(req, row)) });
+  const wallet = (await query(WALLET_SUMMARY_SQL)).rows[0];
+  const expenses = (await query(`select id, details, quantity::float8 as quantity, unit_price::float8 as "unitPrice", amount::float8 as amount,
+    by_name as "byName", created_at as "createdAt" from purchase_wallet_entries where kind='expense' order by created_at desc limit 100`)).rows;
+  res.json({
+    requests: rows.map((row) => purchaseView(req, row)),
+    wallet: { given: wallet.given, spent: wallet.spent, remaining: Math.round((wallet.given - wallet.spent) * 100) / 100 },
+    expenses,
+    canTopup: appSessionHasPermission(purchaseSession(req), "purchases.approve"),
+    canSpend: appSessionHasPermission(purchaseSession(req), "purchases.fulfill"),
+  });
+});
+
+// محفظة المشتريات: إضافة عهدة (معاه) أو مصروف خارج الطلبات.
+app.post("/api/purchases/wallet/topup", requireAuth, requireAppPermission("purchases.approve", "ليس لديك صلاحية إضافة مبلغ للمحفظة"), async (req, res) => {
+  const parsed = purchaseTopupSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اكتب المبلغ" });
+  const { rows } = await query("insert into purchase_wallet_entries (kind, details, amount, by_name) values ('topup',$1,$2,$3) returning id",
+    [parsed.data.details, parsed.data.amount, purchaseBy(req)]);
+  await audit(req.user!, "PURCHASE_WALLET_TOPUP", "purchase_wallet_entries", rows[0].id, undefined, { amount: parsed.data.amount });
+  res.status(201).json({ ok: true });
+});
+
+app.post("/api/purchases/wallet/expense", requireAuth, requireAppPermission("purchases.fulfill", "ليس لديك صلاحية إضافة مصروف"), async (req, res) => {
+  const parsed = purchaseExpenseSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "اكتب التفاصيل والعدد والسعر" });
+  const { rows } = await query(
+    `insert into purchase_wallet_entries (kind, details, quantity, unit_price, amount, by_name)
+     values ('expense',$1,$2::numeric,$3::numeric,round($2::numeric*$3::numeric,2),$4) returning id, amount::float8 as amount`,
+    [parsed.data.details, parsed.data.quantity, parsed.data.unitPrice, purchaseBy(req)]);
+  await audit(req.user!, "PURCHASE_WALLET_EXPENSE", "purchase_wallet_entries", rows[0].id, undefined, { amount: rows[0].amount, details: parsed.data.details });
+  res.status(201).json({ ok: true });
 });
 
 // Names only, so a request or an arrival can be tied to a product without opening المنتجات or المخزن.
@@ -731,9 +761,9 @@ app.post("/api/purchases", requireAuth, requireAppPermission("purchases.create",
   const productId = parsed.data.productId ?? null;
   if (productId && !(await query("select 1 from products where id=$1 and status='active'", [productId])).rows[0]) return res.status(404).json({ message: "المنتج غير موجود" });
   const { rows } = await query(
-    `insert into purchase_requests (quantity, item, notes, requested_by, requested_by_name, requested_by_username, product_id)
-     values ($1,$2,$3,$4,$5,$6,$7) returning ${PURCHASE_COLUMNS}`,
-    [parsed.data.quantity, parsed.data.item, parsed.data.notes, req.user!.id, purchaseBy(req), purchaseSession(req)?.username ?? null, productId],
+    `insert into purchase_requests (quantity, item, notes, suggested_place, requested_by, requested_by_name, requested_by_username, product_id, image_url)
+     values ($1,$2,$3,$8,$4,$5,$6,$7,$9) returning ${PURCHASE_COLUMNS}`,
+    [parsed.data.quantity, parsed.data.item, parsed.data.notes, req.user!.id, purchaseBy(req), purchaseSession(req)?.username ?? null, productId, parsed.data.suggestedPlace, parsed.data.imageUrl],
   );
   await audit(req.user!, "PURCHASE_REQUEST_CREATED", "purchase_requests", rows[0].id, undefined, { quantity: parsed.data.quantity, item: parsed.data.item });
   res.status(201).json({ request: purchaseView(req, rows[0]) });
@@ -771,10 +801,11 @@ app.patch("/api/purchases/:id/fulfill", requireAuth, requireAppPermission("purch
     throw error;
   }
   const { rows } = await query(
-    `update purchase_requests set status='done', unit_price=$2::numeric, total_price=round(quantity*$2::numeric,2), fulfill_details=$3,
+    `update purchase_requests set status='done', unit_price=$2::numeric, bought_quantity=coalesce($6::numeric, quantity),
+            total_price=round(coalesce($6::numeric, quantity)*$2::numeric,2), fulfill_details=$3, fulfill_image_url=$7,
             fulfilled_by=$4, fulfilled_by_name=$5, fulfilled_at=now()
      where id=$1 and status='approved' returning ${PURCHASE_COLUMNS}`,
-    [id, parsed.data.unitPrice, parsed.data.details, req.user!.id, purchaseBy(req)],
+    [id, parsed.data.unitPrice, parsed.data.details, req.user!.id, purchaseBy(req), parsed.data.quantity ?? null, parsed.data.imageUrl],
   );
   if (!rows[0]) return purchaseConflict(res, id, "لا يمكن الشراء إلا لطلب موافق عليه ولم يُشترَ بعد");
   await audit(req.user!, "PURCHASE_REQUEST_FULFILLED", "purchase_requests", id, { status: "approved" }, { unitPrice: parsed.data.unitPrice, totalPrice: rows[0].totalPrice });
@@ -794,7 +825,8 @@ app.patch("/api/purchases/:id/receive", requireAuth, requireAppPermission("purch
     if (!request) return { status: 404 as const, message: "الطلب غير موجود" };
     if (!mayReceive(req, request.requested_by)) return { status: 403 as const, message: "الاستلام لصاحب الطلب أو أمين المخزن" };
     if (request.status !== "done") return { status: 409 as const, message: "الطلب لم يُشترَ بعد أو تم استلامه" };
-    if (parsed.data.quantity > Number(request.quantity)) return { status: 409 as const, message: `الكمية المطلوبة ${Number(request.quantity)} فقط` };
+    const bought = Number(request.bought_quantity ?? request.quantity);
+    if (parsed.data.quantity > bought) return { status: 409 as const, message: `الكمية المشتراة ${bought} فقط` };
     let productId = parsed.data.productId;
     if (productId === "new") productId = (await client.query("insert into products (product_name) values ($1) returning id", [request.item])).rows[0].id as string;
     const updated = (await client.query("update products set quantity = quantity + $2::numeric where id=$1 returning quantity::float8 as quantity", [productId, parsed.data.quantity])).rows[0];
